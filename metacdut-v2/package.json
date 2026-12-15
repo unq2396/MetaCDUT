@@ -1,0 +1,17 @@
+{
+  "private": true,
+  "scripts": {
+    "build": "esbuild app.js --bundle --minify --outfile=public/bundle.js --loader:.png=file",
+    "start": "python server.py",
+    "pages": "node build.mjs"
+  },
+  "dependencies": {
+    "@fontsource/orbitron": "^5.3.1",
+    "esbuild": "^0.28.2",
+    "leaflet": "^1.9.4",
+    "meshoptimizer": "^0.25.0",
+    "playwright-core": "^1.66.0",
+    "sharp": "^0.35.6",
+    "three": "^0.180.0"
+  }
+}

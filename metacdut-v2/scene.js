@@ -1,0 +1,269 @@
+import * as T from 'three'
+import {campusControls} from './controls.js'
+import {loadSurface} from './surface.mjs'
+import {MeshoptDecoder as dec} from 'meshoptimizer'
+import {Line2} from 'three/examples/jsm/lines/Line2.js'
+import {LineMaterial} from 'three/examples/jsm/lines/LineMaterial.js'
+import {LineGeometry} from 'three/examples/jsm/lines/LineGeometry.js'
+const V=T.Vector3, $=s=>document.getElementById(s)
+const theme=getComputedStyle(document.documentElement)
+export const routeColor=(part,fallback)=>theme.getPropertyValue('--route-'+part).trim()||fallback
+export const local=p=>new V((p.lng-104.1506345556)*95822,500,(30.6787826944-p.lat)*110865)
+const world=v=>({lng:v.x/95822+104.1506345556,lat:30.6787826944-v.z/110865})
+export async function create(places,pick,drop,onYaw){
+ const el=$('scene'),mobile=matchMedia('(pointer:coarse)').matches
+ const r=new T.WebGLRenderer({alpha:true,antialias:!mobile,powerPreference:'high-performance'})
+ el.append(r.domElement)
+ const scene=new T.Scene(),cam=new T.PerspectiveCamera(44,1,.1,9000)
+ let dirty=true,flight,follow=true,labels=true,tiles=[],running=0,scheduled=0,lastMove=0
+ const ray=new T.Raycaster()
+ const floorAt=await loadSurface()
+ function intersectCampus(x,y){
+  const rect=el.getBoundingClientRect()
+  cam.updateMatrixWorld()
+  ray.setFromCamera(new T.Vector2(2*(x-rect.left)/rect.width-1,1-2*(y-rect.top)/rect.height),cam)
+  const candidates=tiles.filter(t=>t.base&&ray.ray.intersectsBox(t.box))
+  return ray.intersectObjects(candidates.map(t=>t.fine||t.base))[0]
+ }
+ let navigating=false,pinching=false,lockedAtTouch=false,navYaw=0,yawOffset=0
+ let navRadius=108,navHeight=104
+ const ctrl=campusControls(cam,el,{
+  floorAt,
+  beginTouch(){lockedAtTouch=navigating&&follow},
+  beginPinch(){
+   flight=null
+   pinching=navigating&&lockedAtTouch
+   follow=pinching
+   return pinching
+  },
+  endPinch(radius){
+   if(!pinching)return
+   pinching=false
+   const scale=radius/Math.hypot(navHeight,navRadius)
+   navRadius*=scale;navHeight*=scale
+   if(userPoint&&follow)followUser()
+  },
+  interrupt(orbit=false){
+   if(orbit&&navigating&&follow)return
+   flight=null;follow=false
+  },
+  adjustView(delta){
+   if(!navigating||!follow){flight=null;return}
+   // 保留相机与定位点的相对姿态，跟踪动画仍可继续移动中心。
+   const offset=cam.position.clone().sub(ctrl.target)
+   navRadius=Math.hypot(offset.x,offset.z)
+   navHeight=offset.y
+   yawOffset+=delta
+   if(flight?.arc){
+    flight.arc.start+=delta
+    flight.arc.radius=navRadius
+    flight.arc.height=navHeight
+   }else if(flight&&userPoint)followUser()
+  },
+  change(){dirty=true;lastMove=performance.now()},
+  hitAt:(x,y)=>intersectCampus(x,y)?.point,
+  selectPoint:point=>drop(world(point))
+ })
+ function resize(){cam.aspect=el.clientWidth/el.clientHeight;cam.updateProjectionMatrix();r.setPixelRatio(Math.min(devicePixelRatio,mobile?1.4:1.65));r.setSize(el.clientWidth,el.clientHeight);dirty=true}
+ new ResizeObserver(resize).observe(el);resize()
+ function fly(to,offset,instant=false){
+  if(instant){ctrl.target.copy(to);cam.position.copy(to).add(offset);ctrl.update();dirty=true;flight=null;return}
+  flight={time:performance.now(),a:ctrl.target.clone(),b:cam.position.clone(),to,end:to.clone().add(offset)}
+ }
+ const home=(instant=false)=>{const center=new V(-600,495,170)
+  const d=Math.min(3050,Math.max(1730,1290/cam.aspect))
+  if(cam.aspect<1){center.z+=130}
+  else center.x-=195
+  fly(center,new V(0,.78,.63).multiplyScalar(d),instant)}
+ home(true)
+ $('home').onclick=()=>home()
+ for(const [id,k] of [['plus',.8],['minus',1.25]])$(id).onclick=()=>ctrl.zoom(k)
+ $('labels').onclick=()=>{labels=!labels;dirty=true;$('labels').classList.toggle('active',!labels)}
+ const names=places.map(p=>{
+  const b=document.createElement('button');b.className='label';b.hidden=true;b.textContent=p.name;b.onclick=()=>pick(p);el.append(b)
+  return {p,b,v:local(p).setY(535),major:/图书馆|西门|东门|餐厅|体育馆|砚湖|第六教学楼|东区操场|自然博物馆/.test(p.name)}
+ }).sort((a,b)=>b.major-a.major)
+ const selected=document.createElement('button');selected.hidden=true;selected.className='label hot';el.append(selected)
+ let active,route=[]
+ function showNames(){
+  const used=[]
+  function put(b,v,priority){
+   const a=v.clone().project(cam),x=(a.x+1)*el.clientWidth/2,y=(1-a.y)*el.clientHeight/2
+   b.hidden=a.z>1||a.z<0||x<15||x>el.clientWidth-15||y<20||y>el.clientHeight||(!priority&&used.some(q=>Math.abs(x-q[0])<108&&Math.abs(y-q[1])<39))
+   if(!b.hidden){used.push([x,y]);b.style.left=x+'px';b.style.top=y+'px'}
+  }
+  if(active)put(selected,local(active).setY(535),true);else selected.hidden=true
+  for(const {p,b,v,major} of names){
+   if(!labels||p.name===active?.name||(!major&&ctrl.getDistance()>800)||used.length>(mobile?10:23))b.hidden=true
+   else put(b,v,false)
+  }
+ }
+ function dispose(g){if(!g)return;scene.remove(g);g.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()})}
+ const [ox,oy,sx,sy,w,h]=await (await fetch('/overview.json')).json()
+ const atlas=await new T.TextureLoader().loadAsync('/overview.webp')
+ atlas.colorSpace=T.SRGBColorSpace
+ const overview=new T.MeshLambertMaterial({map:atlas,side:T.DoubleSide,alphaTest:.45})
+ const heights=new Uint16Array(await (await fetch('/ground.bin')).arrayBuffer())
+ function road(p){
+  const v=local(p),x=(v.x+1600)/10-0.5,z=(v.z+600)/10-0.5
+  if(x<0||x>=200||z<0||z>=160)return v
+  const k=Math.floor(z)*201+Math.floor(x)
+  const sample=i=>T.MathUtils.lerp(heights[i],heights[i+1],x%1)
+  return v.setY(T.MathUtils.lerp(sample(k),sample(k+201),z%1)/10+1)
+ }
+ scene.add(new T.AmbientLight(0xffffff,1.65))
+ const sun=new T.DirectionalLight(0xfff7ed,1.7);sun.position.set(-400,850,180);scene.add(sun)
+ const ground=new T.Mesh(new T.PlaneGeometry(w/sx,h/sy),new T.MeshBasicMaterial({map:atlas,alphaTest:.5}))
+ ground.rotation.x=-Math.PI/2;ground.position.set((w/2-ox)/sx,478,(h/2-oy)/sy);scene.add(ground)
+ async function coarse(t){
+  const res=await fetch('/tiles/'+t.id+'-base.bin')
+  if(!res.ok)throw Error('Missing overview tile')
+  const a=await res.arrayBuffer(),[n,m,vlen]=new Uint32Array(a,0,3),q=new Uint16Array(n*4),idx=new Uint32Array(m)
+  dec.decodeVertexBuffer(new Uint8Array(q.buffer),n,8,new Uint8Array(a,12,vlen))
+  dec.decodeIndexBuffer(new Uint8Array(idx.buffer),m,4,new Uint8Array(a,12+vlen))
+  const g=new T.BufferGeometry(),pos=new Float32Array(n*3),uv=new Float32Array(n*2)
+  for(let i=0;i<n;i++){
+   for(let j=0;j<3;j++){const [lo,hi]=t.bounds[j];pos[i*3+j]=lo+q[i*4+j]*(hi-lo)/65535}
+   uv[2*i]=(ox+pos[i*3]*sx)/w;uv[2*i+1]=1-(oy+pos[i*3+2]*sy)/h
+  }
+  g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('uv',new T.BufferAttribute(uv,2));g.setIndex(new T.BufferAttribute(idx,1));g.computeVertexNormals()
+  t.base=new T.Mesh(g,overview);t.base.userData.tileId=t.id;scene.add(t.base);dirty=true
+ }
+ async function load(t,l){
+  if(!l)return coarse(t)
+  const res=await fetch('/tiles/'+t.id+'-'+l+(l===1||l===2?'-r2':'')+'.bin')
+  if(!res.ok)throw Error('tile '+t.id)
+  const a=await res.arrayBuffer(),view=new DataView(a),group=new T.Group()
+  let i=0
+  while(i<a.byteLength){
+   const read=()=>{i+=4;return view.getUint32(i-4,true)}
+   const n=read(),m=read(),vlen=read(),ilen=read(),size=read()
+   const q=new Uint16Array(n*6),idx=new Uint32Array(m)
+   dec.decodeVertexBuffer(new Uint8Array(q.buffer),n,12,new Uint8Array(a,i,vlen));i+=vlen
+   dec.decodeIndexBuffer(new Uint8Array(idx.buffer),m,4,new Uint8Array(a,i,ilen));i+=ilen
+   const geo=new T.BufferGeometry(),pos=new Float32Array(n*3),uv=new Uint16Array(n*2)
+   for(let k=0;k<n;k++){
+    for(let c=0;c<3;c++){const [lo,hi]=t.bounds[c];pos[k*3+c]=lo+q[k*6+c]*(hi-lo)/65535}
+    uv[k*2]=q[k*6+3];uv[k*2+1]=q[k*6+4]
+   }
+   geo.setAttribute('position',new T.BufferAttribute(pos,3));geo.setAttribute('uv',new T.BufferAttribute(uv,2,true));geo.setIndex(new T.BufferAttribute(idx,1))
+   const img=await createImageBitmap(new Blob([new Uint8Array(a,i,size)],{type:'image/jpeg'}));i+=size
+   const map=new T.Texture(img);map.flipY=false;map.colorSpace=T.SRGBColorSpace;map.needsUpdate=true
+   map.addEventListener('dispose',()=>img.close())
+   const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({map,side:T.DoubleSide}))
+   mesh.userData.tileId=t.id
+   group.add(mesh)
+  }
+  dispose(t.fine);t.fine=group;t.level=l;t.base.visible=false
+  scene.add(group);dirty=true
+ }
+ function schedule(){
+  const fr=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
+  const order=tiles.map(t=>{t.inView=fr.intersectsBox(t.box);t.d=t.box.distanceToPoint(cam.position);t.score=t.d+.7*t.box.getCenter(new V()).distanceTo(ctrl.target)+(t.inView?0:10000);return t}).sort((a,b)=>a.score-b.score)
+  const tasks=[]
+  for(const [i,t] of order.entries()){
+   let level=0
+   if(t.inView&&i<(mobile?7:15)&&t.d<(mobile?480:760))level=1
+   if(level&&i<(mobile?2:5)&&t.d<240)level=2
+   if(!t.base)level=0
+   if(t.busy||t.failed)continue
+   if(!level&&t.fine){dispose(t.fine);t.fine=null;t.level=0;t.base.visible=true;dirty=true}
+   if(!t.base||level!==t.level)tasks.push([t,level])
+  }
+  tasks.sort((a,b)=>Number(a[1]>0)-Number(b[1]>0))
+  for(const [t,l] of tasks){
+   if(running>=(mobile?2:4))break
+   running++;t.busy=true
+   load(t,l).catch(e=>{console.warn(e);t.failed=true;setTimeout(()=>{t.failed=false;dirty=true},15000)}).finally(()=>{t.busy=false;running--;scheduled=0})
+  }
+ }
+ const puck=document.createElement('div');puck.className='puck';puck.hidden=true;el.append(puck)
+ let userPoint,routePath
+ function draw(points,progress=0){
+  dirty=true
+  if(points===routePath&&route.length){
+   route[2].geometry.instanceCount=progress
+   return
+  }
+  route.forEach(dispose);route=[]
+  routePath=points
+  if(points.length<2)return
+  const samples=points.map(road),coords=[]
+  for(let i=0;i<samples.length;i++){
+   const p=samples[i],a=samples[i-1],b=samples[i+1]
+   // 抑制高程网格局部尖峰，保留起终点和连续坡度。
+   let y=p.y
+   if(a&&b){
+    const d=Math.hypot(p.x-a.x,p.z-a.z),e=Math.hypot(b.x-p.x,b.z-p.z)
+    if(d+e>0)y+=T.MathUtils.clamp(((a.y-y)*e+(b.y-y)*d)/(d+e)*.5,-.5,.5)
+   }
+   coords.push(p.x,y,p.z)
+  }
+  function segment(color,width,order){
+   const geom=new LineGeometry();geom.setPositions(coords)
+   const mat=new LineMaterial({color,linewidth:width+1,transparent:true,depthTest:false,depthWrite:false})
+   // 仅在线条边缘和圆形端点做约一像素的透明过渡。
+   mat.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('float alpha = opacity;',`
+     float edge = length(vec2(vUv.x, max(abs(vUv.y) - 1.0, 0.0)));
+     float alpha = opacity * (1.0 - smoothstep(1.0 - ${(2/(width+1)).toFixed(6)}, 1.0, edge));
+    `)
+   }
+   mat.customProgramCacheKey=()=>`route-${width}`
+   const line=new Line2(geom,mat);line.renderOrder=order;scene.add(line);route.push(line)
+  }
+  segment(routeColor('outline',0xffffff),9,1)
+  segment(routeColor('ahead',0x087bf3),6,2)
+  segment(routeColor('walked',0x759092),6,3)
+  route[2].geometry.instanceCount=progress
+ }
+ function followUser(){
+  const offset=cam.position.clone().sub(ctrl.target),start=ctrl.getAzimuthalAngle(),d=navYaw+yawOffset-start
+  fly(userPoint,new V(0,navHeight,navRadius))
+  flight.arc={start,delta:Math.atan2(Math.sin(d),Math.cos(d)),radius:Math.hypot(offset.x,offset.z),height:offset.y}
+ }
+ function loop(time){
+  requestAnimationFrame(loop)
+  if(flight){
+   const f=flight,x=T.MathUtils.clamp((time-f.time)/(f.arc?450:670),0,1),u=x*x*(3-2*x)
+   ctrl.target.lerpVectors(f.a,f.to,u)
+   if(f.arc){
+    const theta=f.arc.start+u*f.arc.delta,radius=T.MathUtils.lerp(f.arc.radius,navRadius,u)
+    cam.position.set(Math.sin(theta)*radius,T.MathUtils.lerp(f.arc.height,navHeight,u),Math.cos(theta)*radius).add(ctrl.target)
+   }else cam.position.lerpVectors(f.b,f.end,u)
+   ctrl.update()
+   if(x>=1)flight=null
+  }
+  if(dirty){
+   r.render(scene,cam);showNames();dirty=false
+   if(userPoint){
+    const p=userPoint.clone().project(cam)
+    puck.hidden=p.z>1||p.z<0
+    puck.style.left=(p.x+1)*50+'%';puck.style.top=(1-p.y)*50+'%'
+   }else puck.hidden=true
+   $('north').firstElementChild.style.transform='rotate('+ctrl.getAzimuthalAngle()+'rad)'
+   onYaw(ctrl.getAzimuthalAngle())
+  }
+  if(tiles.length&&time>scheduled&&(!tiles.every(t=>t.base)||time-lastMove>140||userPoint)){scheduled=time+450;schedule()}
+ }
+ requestAnimationFrame(loop)
+ await dec.ready
+ tiles=await (await fetch('/tiles/index.json')).json()
+ for(const t of tiles){
+  t.level=0
+  t.box=new T.Box3(new V(...t.bounds.map(b=>b[0])),new V(...t.bounds.map(b=>b[1])))
+ }
+ return {
+  north(){fly(ctrl.target.clone(),new V(0,.82,.57).multiplyScalar(ctrl.getDistance()))},
+  select(p,move=true){active=p;dirty=true;if(p){selected.textContent=p.name;selected.onclick=()=>pick(p);if(move)fly(local(p),new V(0,180,152))}},
+  route(ps,progress,fit){draw(ps,progress);if(fit){const b=new T.Box3().setFromPoints(ps.map(local));const center=b.getCenter(new V()),len=Math.max(260,b.getSize(new V()).length()*1.5/Math.min(cam.aspect,1));if(cam.aspect>1)center.x-=len*.19;fly(center,new V(0,1,.6).setLength(len))}},
+  endNavigation(){navigating=pinching=lockedAtTouch=false;navRadius=108;navHeight=104;yawOffset=0},
+  position(p,move,yaw=0,activeNav=false){
+   navigating=activeNav;navYaw=yaw
+   userPoint=p?road(p):null;dirty=true
+   if(!p||!move)return
+   if(move===2){follow=true;yawOffset=0}
+   if(follow&&!pinching)followUser()
+  }
+ }
+}

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="theme-color" content="#eaf3f8"><title>MetaCDUT 成都理工大学校园地图</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/bundle.css"><link rel="stylesheet" href="/style.css"></head>
+<body>
+<main id="scene"></main>
+<header><div class="brand"><strong class="wordmark">METACDUT</strong> <span>成都理工大学</span></div></header>
+<section id="panel">
+<div id="bar" class="card"><i data-i="search"></i><input id="query" autocomplete="off" placeholder="搜索地点"><button id="clear" hidden data-i="x" title="清空"></button><button id="nav" class="primary"><i data-i="route"></i>路线</button></div>
+<div id="results" class="card" hidden></div>
+<div class="card" id="details" hidden><button class="close" id="dismiss" data-i="x"></button><small id="kind"></small><h2 id="name"></h2><div class="row"><button id="asStart">设为起点</button><button id="go" class="primary">到这里</button></div></div>
+<div class="card" id="planner" hidden><div class="row"><strong>步行路线</strong><button class="close" id="cancel" data-i="x"></button></div>
+<div id="fields"><div><button id="origin"></button><button id="end"></button></div><button id="swap" data-i="swap" title="交换起终点"></button></div>
+<div class="row"><button id="here">我的位置</button><button class="primary" id="plan">规划路线</button></div>
+<div id="summary" hidden><h2 id="distance"></h2><div id="instructions"></div><div class="row" id="actions"><button id="demo">模拟步行</button><button class="primary" id="follow">实时导航</button></div></div></div>
+</section>
+<div id="navigation">
+<section id="maneuver" class="card" hidden>
+ <svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path id="arrow"/></svg>
+ <div><b id="turn"></b><div id="road"></div></div>
+</section>
+<section id="guide" class="card" hidden>
+ <div><div id="remain"><b id="remainingDistance"></b><span id="eta"></span></div><div id="destination"></div></div>
+ <button id="stop" title="退出导航" aria-label="退出导航"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3H4v18h6M9 12h12m-5-5 5 5-5 5"/></svg></button>
+</section>
+</div>
+<aside><button id="north" title="正北"><svg viewBox="0 0 30 34"><path d="M15 2 26 31 15 25 4 31Z" fill="#000000"/><path d="M15 2 15 25 4 31Z" fill="#000000"/></svg></button><button id="fullscreen" data-i="expand" title="进入全屏" aria-label="进入全屏"></button><button id="home" data-i="home" title="全校视角"></button><button id="labels" data-i="tag" title="地点标注"></button><button id="locate" data-i="locate" title="定位"></button><button id="plus" data-i="plus" title="放大"></button><button id="minus" data-i="minus" title="缩小"></button></aside>
+<div id="mini" class="card"><div id="viewport"><div id="amap"></div><div id="map"></div></div><button id="baseMap" title="切换到高德地图" aria-label="切换到高德地图" data-i="layers"></button><button id="expand" data-i="expand" title="调整地图大小"></button></div>
+<div id="toast" hidden></div>
+<script src="/geo.js"></script><script src="/bundle.js" defer></script>
+</body></html>

@@ -1,0 +1,118 @@
+/* The standard stylesheet owns sizing, positioning and responsive behavior. */
+:root {
+  --ink: #07151f;
+  --plate: rgb(7 19 31 / 95%);
+  --text: #f2f9ff;
+  --muted: #afc6d5;
+  --cyan: #54f4ff;
+  --route-outline: var(--ink);
+  --route-ahead: var(--cyan);
+  --route-walked: #ffffff;
+  --route-start: var(--cyan);
+  --route-end: var(--pink);
+  --pink: #ff54d4;
+  --route-selected: var(--pink);
+  --green: var(--cyan);
+  --line: #315062;
+  --edge: #5996a9;
+  --shadow: 0 3px 12px #02091940, 0 1px 2px #02091933;
+  --ticks: linear-gradient(var(--cyan) 0 0) top left / 16px 2px no-repeat,
+           linear-gradient(var(--cyan) 0 0) top left / 2px 9px no-repeat,
+           linear-gradient(var(--cyan) 0 0) bottom right / 16px 2px no-repeat,
+           linear-gradient(var(--cyan) 0 0) bottom right / 2px 9px no-repeat;
+}
+body {
+  background: linear-gradient(165deg,#28495d,#748e9c 53%,#bac5cb);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.card, button, aside button, #bar, #fields, #viewport, #map, #toast,
+body.guiding #navigation {border-radius: 0}
+.card, #maneuver, #toast {
+  background: var(--ticks), var(--plate);
+  border-color: var(--edge);
+  box-shadow: var(--shadow);
+}
+/* Dark backing keeps the lettering legible over roofs and trees. */
+.brand {position:relative;isolation:isolate;color:var(--text)}
+.brand::before {
+  content:"";position:absolute;inset:-6px -17px -6px -9px;z-index:-1;
+  background:linear-gradient(90deg,#081321fa,#0d1a2ced);
+  clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%);
+  box-shadow:inset 2px 0 var(--pink);
+  pointer-events:none;
+}
+.brand .wordmark {color:var(--pink);text-shadow:0 0 9px #ff00d64d}
+.wordmark b {font-weight:inherit;color:var(--cyan);text-shadow:0 0 9px #00f3ff52}
+.brand span {color:#dfedf6;border-color:#487081}
+@media(min-width:761px) and (min-height:581px), (min-width:761px) and (pointer:fine){
+  header {left:auto;right:calc(var(--space) + 17px);top:calc(var(--space) + 6px)}
+}
+@media(max-width:760px), (pointer:coarse) and (max-height:580px){
+  header {left:calc(var(--panel-left) + 6px)}
+  .brand::before {inset:-4px -14px -4px -6px}
+}
+
+/* Search, route planning and place details */
+#query {caret-color:var(--cyan);color:var(--text)}
+#query::placeholder {color:var(--muted);opacity:1}
+#bar:focus-within {border-color:var(--cyan)}
+#panel, #navigation {scrollbar-width:thin;scrollbar-color:var(--edge) var(--ink)}
+#panel * {scrollbar-width:thin;scrollbar-color:var(--edge) var(--ink)}
+#results button+button {box-shadow:inset 0 1px var(--line)}
+#results span, #kind, #planner strong, #distance, #maneuver>svg {color:var(--cyan)}
+#instructions, #road, #destination, #clear, .close {color:var(--muted)}
+#fields {background:#0c2331;box-shadow:inset 0 0 0 1px var(--line)}
+#origin {border-color:var(--line)}
+#fields div button::before {border-radius:0;background:var(--cyan)}
+#fields #end::before {background:var(--route-end)}
+#swap {color:var(--cyan)}
+.row button:not(.close) {background:#102c3b;color:#d9faff;box-shadow:inset 0 0 0 1px #4d8395}
+#panel .primary {
+  background:var(--cyan);color:#061722;box-shadow:none;font-weight:700;
+  clip-path:polygon(0 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%);
+}
+#panel .primary i {color:inherit!important}
+
+/* Map controls and callouts */
+aside button, #mini #baseMap, #mini #expand {
+  background:var(--plate);border-color:var(--edge);color:#d5faff;
+  box-shadow:var(--shadow);
+}
+#mini #baseMap, #mini #expand {outline:1px solid var(--edge)}
+#mini.vector #baseMap {color:var(--ink);background:var(--cyan)}
+#north path:first-child {fill:none;stroke:#fff;stroke-width:2;stroke-linejoin:round}
+#north path:last-child {display:none}
+button svg[stroke], #bar i svg {stroke-width:1.8;stroke-linejoin:miter;stroke-linecap:square}
+#mini {border-color:#86c5cf;background:#0a1924}
+#mini::after {
+  content:"";position:absolute;inset:0;z-index:3;pointer-events:none;
+  background:var(--ticks);
+}
+#map {background:#142a35}
+#scene .label {
+  border-radius:0;background:#071725eb;color:#f4fbff;
+  box-shadow:inset 2px 0 var(--cyan),0 1px 4px #0004;
+}
+#scene .label::after {border-top-color:#071725}
+#scene .label:is(.hot,:active) {
+  background:#26152b;color:white;
+  box-shadow:inset 3px 0 var(--pink),inset 0 0 0 1px #ff73d9,0 2px 7px #08021766;
+}
+#scene .label:is(.hot,:active)::after {border-top-color:var(--pink)}
+
+/* Navigation uses two floating panels on phones and one on desktop. */
+#navigation #maneuver, #navigation #guide {color:var(--text)}
+#remain {color:var(--text)}
+#guide #stop {color:var(--text);background:transparent}
+@media(min-width:761px) and (min-height:581px), (min-width:761px) and (pointer:fine){
+  body.guiding #navigation {
+    background:var(--ticks),var(--plate);
+    box-shadow:inset 0 0 0 1px var(--edge),var(--shadow);
+  }
+  #navigation #guide {border-color:var(--line)}
+}
+button:focus-visible {outline:2px solid var(--cyan);outline-offset:2px}
+body :is(#panel,#mini,#navigation,aside) button:not(.label):active {
+  background:#b9faff;color:var(--ink);box-shadow:inset 0 0 0 1px var(--cyan);
+}

@@ -1,0 +1,9 @@
+{
+  "name": "MetaCDUT 成都理工大学校园地图 赛博版",
+  "short_name": "MetaCDUT 赛博",
+  "start_url": "/cyber/",
+  "display": "fullscreen",
+  "background_color": "#091622",
+  "theme_color": "#091622",
+  "scope": "/cyber/"
+}
