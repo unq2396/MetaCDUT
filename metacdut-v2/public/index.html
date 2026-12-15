@@ -4,6 +4,10 @@
 <link rel="stylesheet" href="/bundle.css"><link rel="stylesheet" href="/style.css"></head>
 <body>
 <main id="scene"></main>
+<div id="modelLoading" role="status">
+ <span>和伺服器通信中…</span>
+ <progress aria-label="首屏模型加载进度"></progress>
+</div>
 <header><div class="brand"><strong class="wordmark">METACDUT</strong> <span>成都理工大学</span></div></header>
 <section id="panel">
 <div id="bar" class="card"><i data-i="search"></i><input id="query" autocomplete="off" placeholder="搜索地点"><button id="clear" hidden data-i="x" title="清空"></button><button id="nav" class="primary"><i data-i="route"></i>路线</button></div>

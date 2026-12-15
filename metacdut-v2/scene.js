@@ -10,7 +10,7 @@ const theme=getComputedStyle(document.documentElement)
 export const routeColor=(part,fallback)=>theme.getPropertyValue('--route-'+part).trim()||fallback
 export const local=p=>new V((p.lng-104.1506345556)*95822,500,(30.6787826944-p.lat)*110865)
 const world=v=>({lng:v.x/95822+104.1506345556,lat:30.6787826944-v.z/110865})
-export async function create(places,pick,drop,onYaw){
+export async function create(places,pick,drop,onYaw,onProgress){
  const el=$('scene'),mobile=matchMedia('(pointer:coarse)').matches
  const r=new T.WebGLRenderer({alpha:true,antialias:!mobile,powerPreference:'high-performance'})
  el.append(r.domElement)
@@ -157,9 +157,14 @@ export async function create(places,pick,drop,onYaw){
   dispose(t.fine);t.fine=group;t.level=l;t.base.visible=false
   scene.add(group);dirty=true
  }
+ let initialTiles,reported=0
  function schedule(){
   const fr=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
   const order=tiles.map(t=>{t.inView=fr.intersectsBox(t.box);t.d=t.box.distanceToPoint(cam.position);t.score=t.d+.7*t.box.getCenter(new V()).distanceTo(ctrl.target)+(t.inView?0:10000);return t}).sort((a,b)=>a.score-b.score)
+  if(onProgress&&!initialTiles){
+   initialTiles=order.filter(t=>t.inView)
+   if(!initialTiles.length)initialTiles=order
+  }
   const tasks=[]
   for(const [i,t] of order.entries()){
    let level=0
@@ -236,6 +241,12 @@ export async function create(places,pick,drop,onYaw){
   }
   if(dirty){
    r.render(scene,cam);showNames();dirty=false
+   if(onProgress&&initialTiles){
+    const count=initialTiles.filter(t=>t.base).length
+    if(count!==reported)onProgress(count,initialTiles.length)
+    reported=count
+    if(count===initialTiles.length){onProgress=null;initialTiles=null}
+   }
    if(userPoint){
     const p=userPoint.clone().project(cam)
     puck.hidden=p.z>1||p.z<0
@@ -248,7 +259,11 @@ export async function create(places,pick,drop,onYaw){
  }
  requestAnimationFrame(loop)
  await dec.ready
- tiles=await (await fetch('/tiles/index.json')).json()
+ const index=await fetch('/tiles/index.json')
+ if(!index.ok)throw Error('Missing model index')
+ const manifest=await index.json()
+ if(!Array.isArray(manifest)||!manifest.length)throw Error('Empty model index')
+ tiles=manifest
  for(const t of tiles){
   t.level=0
   t.box=new T.Box3(new V(...t.bounds.map(b=>b[0])),new V(...t.bounds.map(b=>b[1])))

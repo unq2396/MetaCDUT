@@ -634,17 +634,30 @@ $('follow').onclick=async()=>{
  watch=navigator.geolocation.watchPosition(g=>{if(active&&!simulation)pos(decode(g),false)},()=>msg('定位中断，保留上次位置'),{enableHighAccuracy:true,maximumAge:2000,timeout:12000})
 }
 async function boot(){
- places=(await (await fetch('/places.json')).json()).map(wgs)
+ const loading=$('modelLoading'),bar=loading.querySelector('progress')
+ const slow=setTimeout(()=>{
+  finish()
+  msg('模型加载较慢，可先使用二维地图',6000)
+ },20000)
+ function finish(){
+  clearTimeout(slow)
+  loading.classList.add('done')
+  setTimeout(()=>loading.remove(),300)
+ }
  try{
+  places=(await (await fetch('/places.json')).json()).map(wgs)
   scene=await create(places,pick,drop,yaw=>{
    if(!active||!routeUp&&!returningNorth)return
    if(returningNorth&&Math.abs(yaw)<.0001){returningNorth=false;rotateMap(0)}
    else rotateMap(yaw)
+  },(count,total)=>{
+   bar.max=total;bar.value=count
+   if(count===total)finish()
   })
   if(current){
    if(active)recenter()
    else scene.position(current,selected||line.length?0:2)
   }
- }catch(e){console.error(e);setMapSize(true);msg('三维加载失败，仍可使用二维地图')}
+ }catch(e){finish();console.error(e);setMapSize(true);msg('三维加载失败，仍可使用二维地图')}
 }
 boot()
