@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {campusControls} from './controls.js'
+import {tileQueue} from './tileQueue.mjs'
 import {loadSurface} from './surface.mjs'
 import {MeshoptDecoder as dec} from 'meshoptimizer'
 import {Line2} from 'three/examples/jsm/lines/Line2.js'
@@ -131,9 +132,7 @@ export async function create(places,pick,drop,onYaw,onProgress){
  }
  async function load(t,l){
   if(!l)return coarse(t)
-  const res=await fetch('/tiles/'+t.id+'-'+l+(l===1||l===2?'-r2':'')+'.bin')
-  if(!res.ok)throw Error('tile '+t.id)
-  const a=await res.arrayBuffer(),view=new DataView(a),group=new T.Group()
+  const a=await downloads.get(t,l),view=new DataView(a),group=new T.Group()
   let i=0
   while(i<a.byteLength){
    const read=()=>{i+=4;return view.getUint32(i-4,true)}
@@ -157,7 +156,8 @@ export async function create(places,pick,drop,onYaw,onProgress){
   dispose(t.fine);t.fine=group;t.level=l;t.base.visible=false
   scene.add(group);dirty=true
  }
- let initialTiles,reported=0
+ const downloads=tileQueue(mobile)
+ let initialTiles,reported=0,firstFrame=false
  function schedule(){
   const fr=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
   const order=tiles.map(t=>{t.inView=fr.intersectsBox(t.box);t.d=t.box.distanceToPoint(cam.position);t.score=t.d+.7*t.box.getCenter(new V()).distanceTo(ctrl.target)+(t.inView?0:10000);return t}).sort((a,b)=>a.score-b.score)
@@ -170,7 +170,7 @@ export async function create(places,pick,drop,onYaw,onProgress){
    let level=0
    if(t.inView&&i<(mobile?7:15)&&t.d<(mobile?480:760))level=1
    if(level&&i<(mobile?2:5)&&t.d<240)level=2
-   if(!t.base)level=0
+   if(!t.base||!firstFrame)level=0
    if(t.busy||t.failed)continue
    if(!level&&t.fine){dispose(t.fine);t.fine=null;t.level=0;t.base.visible=true;dirty=true}
    if(!t.base||level!==t.level)tasks.push([t,level])
@@ -245,7 +245,7 @@ export async function create(places,pick,drop,onYaw,onProgress){
     const count=initialTiles.filter(t=>t.base).length
     if(count!==reported)onProgress(count,initialTiles.length)
     reported=count
-    if(count===initialTiles.length){onProgress=null;initialTiles=null}
+    if(count===initialTiles.length){firstFrame=true;onProgress=null;initialTiles=null;scheduled=0}
    }
    if(userPoint){
     const p=userPoint.clone().project(cam)
@@ -255,7 +255,10 @@ export async function create(places,pick,drop,onYaw,onProgress){
    $('north').firstElementChild.style.transform='rotate('+ctrl.getAzimuthalAngle()+'rad)'
    onYaw(ctrl.getAzimuthalAngle())
   }
+  // A failed overview tile must not permanently block the rest of the campus.
+  if(!firstFrame&&initialTiles?.every(t=>t.base||t.failed))firstFrame=true
   if(tiles.length&&time>scheduled&&(!tiles.every(t=>t.base)||time-lastMove>140||userPoint)){scheduled=time+450;schedule()}
+  if(firstFrame&&running===0)downloads.fill(tiles,cam)
  }
  requestAnimationFrame(loop)
  await dec.ready
