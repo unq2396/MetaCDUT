@@ -78,7 +78,7 @@ async function loadVector(){
   await new Promise((resolve,reject)=>{
    const script=document.createElement('script')
    script.src='https://webapi.amap.com/maps?v=2.0&key='+encodeURIComponent(key)
-   script.onload=resolve;script.onerror=reject
+   script.onload=resolve;script.onerror=()=>{script.remove();reject(Error('高德地图 SDK 加载失败'))}
    document.head.append(script)
   })
  }
@@ -87,7 +87,7 @@ async function loadVector(){
   dragEnable:true,zoomEnable:true,scrollWheel:false,touchZoom:true,keyboardEnable:false,rotateEnable:false,resizeEnable:true})
  try{
   await new Promise((resolve,reject)=>{
-   const timer=setTimeout(reject,12000)
+   const timer=setTimeout(()=>reject(Error('高德地图初始化超时')),12000)
    layer.on('complete',()=>{clearTimeout(timer);resolve()})
   })
   // 同一次轻触可能同时触发普通点击与热点点击，优先采用热点坐标。
@@ -184,10 +184,21 @@ function switchBase(road){
  button.title=road?'切换到校园俯视图':'切换到高德地图'
  button.setAttribute('aria-label',button.title)
 }
+// Start warming the vector map in the background and share it with the toggle.
+let vectorLoading
+function prepareVector(){
+ if(!vectorLoading){
+  vectorLoading=loadVector().then(layer=>vectorMap=layer).catch(error=>{
+   vectorLoading=null
+   throw error
+  })
+ }
+ return vectorLoading
+}
 $('baseMap').onclick=async()=>{
  $('baseMap').disabled=true
  try{
-  if(!vectorMap)vectorMap=await loadVector()
+  await prepareVector()
   switchBase(!vectorActive)
  }catch{
   switchBase(false)
@@ -383,7 +394,7 @@ $('go').onclick=()=>{origin=null;end=selected;planner();plan()}
 $('asStart').onclick=()=>{origin=selected;end=null;planner()}
 for(const id of ['origin','end'])$(id).onclick=()=>{field=id;query.placeholder=id==='end'?'搜索目的地':'搜索起点';show('planner',false);query.focus()}
 $('swap').onclick=()=>{if(!end)return msg('请先选择目的地');[origin,end]=[end,origin||current];planner()}
-$('here').onclick=()=>{origin=null;planner();locate()}
+$('here').onclick=()=>{origin=null;planner();locate(false,true)}
 function stop(){
  show('maneuver',false)
  map.options.touchZoom=L.Browser.touch
@@ -397,7 +408,8 @@ function stop(){
   clearInterval(simulation);simulation=null;current=null;gps?.remove();accuracy?.remove();gps=accuracy=null;scene?.position(null)
  }
  active=false;document.body.classList.remove('guiding');show('guide',false);show('panel');show('planner',false);clearRoute();scene?.select(null);selected=origin=end=null;field=''
- if(watch!=null)navigator.geolocation.clearWatch(watch);watch=null
+ // A live GPS watch also feeds the map outside navigation.
+ if(!current&&realPosition)pos(realPosition,false)
 }
 $('cancel').onclick=$('stop').onclick=stop
 function pos(p,move){
@@ -414,16 +426,31 @@ function pos(p,move){
  followView(move?2:active?1:0)
 }
 const decode=g=>({lng:g.coords.longitude,lat:g.coords.latitude,accuracy:g.coords.accuracy,name:'我的位置'})
-let locating
+let locating,locationFailed=false,locationAnnounced=false,realPosition
 function locationError(e){
  if(e.code===1)return '定位权限被拒绝，请在浏览器的网站权限中允许位置访问'
  if(e.code===3)return '定位超时，请检查系统定位和网络，或手动选择起点'
  return '设备未返回位置，请检查系统定位开关，或手动选择起点'
 }
-function readLocation(precise){
+function readLocation(){
  return new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{
-  enableHighAccuracy:precise,timeout:precise?15000:12000,maximumAge:precise?0:15000
+  enableHighAccuracy:true,timeout:15000,maximumAge:0
  }))
+}
+function startLocationWatch(){
+ if(watch!=null)return
+ const id=navigator.geolocation.watchPosition(fix=>{
+  if(watch!==id)return
+  realPosition=decode(fix)
+  if(!simulation)pos(realPosition,false)
+ },()=>{
+  if(watch!==id)return
+  navigator.geolocation.clearWatch(id)
+  watch=null
+  locationFailed=true
+  msg('定位中断，点击右侧定位按钮重试')
+ },{enableHighAccuracy:true,maximumAge:2000,timeout:12000})
+ watch=id
 }
 async function requestLocation(){
  if(!window.isSecureContext){
@@ -439,41 +466,35 @@ async function requestLocation(){
  if(!navigator.geolocation){msg('浏览器未提供定位功能，请手动选择起点');return null}
  msg('正在获取当前位置…',15000)
  let fix
- try{
-  fix=await readLocation(true)
- }catch(e){
-  if(e.code===1){msg(locationError(e),6500);return null}
-  if(simulation)return null
-  msg('正在重试系统定位…',12000)
-  try{fix=await readLocation(false)}
-  catch(error){msg(locationError(error),7000);return null}
- }
- if(simulation)return null
- if(fix.coords.accuracy>100&&!L.latLngBounds(bounds).pad(.04).contains(ll(decode(fix)))){
-  msg('正在等待更准确的位置…',15000)
-  try{
-   const fresh=await readLocation(true)
-   if(fresh.coords.accuracy<=fix.coords.accuracy)fix=fresh
-  }catch(e){if(e.code===1){msg(locationError(e),6500);return null}}
- }
- if(simulation)return null
+ try{fix=await readLocation()}
+ catch(e){msg(locationError(e),7000);return null}
  const p=decode(fix)
  if(!L.latLngBounds(bounds).pad(.04).contains(ll(p))){
-  msg('定位结果在校区影像外，精度约 '+Math.round(p.accuracy)+' 米，请手动选择校内起点',6500)
+  msg('定位结果在校区影像外，请手动选择校内起点',6500)
   return null
  }
- tracking=true;pos(p,true);msg('定位精度约 '+Math.round(p.accuracy)+' 米')
+ realPosition=p
+ if(!simulation){tracking=true;pos(p,true)}
+ if(!locationAnnounced){
+  locationAnnounced=true;msg('定位成功')
+ }else if($('toast').textContent==='正在获取当前位置…'){
+  clearTimeout(timer);show('toast',false)
+ }
+ startLocationWatch()
  return p
 }
-async function locate(){
- if(simulation){recenter();return current}
- if(!locating)locating=requestLocation().finally(()=>{locating=null})
+async function locate(manual=false,center=manual){
+ if(simulation){if(center)recenter();return current}
+ if(locating)return locating
+ if(watch!=null&&realPosition){
+  if(center)recenter()
+  return realPosition
+ }
+ if(locationFailed&&!manual)return null
+ locating=requestLocation().then(p=>{locationFailed=!p;return p}).finally(()=>{locating=null})
  return locating
 }
-$('locate').onclick=()=>{
- if(active&&current&&!simulation)recenter()
- return locate()
-}
+$('locate').onclick=()=>locate(true)
 function fitRoute(){if(vectorActive){vectorMap.resize();vectorMap.setFitView([...overlays.values()].filter(o=>o instanceof AMap.Polyline),true,[26,26,26,26],19);return}map.fitBounds(line.map(ll),{padding:[26,26],maxZoom:19,animate:false})}
 // 仅用于显示。用局部二次曲线圆滑转角，记录原始进度对应的曲线中点。
 function roundedRoute(points){
@@ -630,8 +651,7 @@ $('follow').onclick=async()=>{
  const id=version,zoom=navigationZoom(),p=await locate()
  if(!p||id!==version)return
  if(dist(p,line[0])>50){origin=null;planner();msg('当前位置与起点较远，正在改用当前位置');await plan();if(!line.length)return}
- startNavigation(false,zoom);pos(p,true)
- watch=navigator.geolocation.watchPosition(g=>{if(active&&!simulation)pos(decode(g),false)},()=>msg('定位中断，保留上次位置'),{enableHighAccuracy:true,maximumAge:2000,timeout:12000})
+ startNavigation(false,zoom);pos(realPosition||p,true)
 }
 async function boot(){
  const loading=$('modelLoading'),bar=loading.querySelector('progress')
@@ -661,3 +681,4 @@ async function boot(){
  }catch(e){finish();console.error(e);setMapSize(true);msg('三维加载失败，仍可使用二维地图')}
 }
 boot()
+prepareVector().catch(()=>{})
