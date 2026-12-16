@@ -3,7 +3,8 @@ from pathlib import Path
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from functools import partial
 root=Path(__file__).resolve().parent
-secret=root/'private/service.key'
+key_dir=Path(os.getenv('CDUT_PRIVATE',root/'private'))
+secret=key_dir/'service.key'
 key=os.getenv('AMAP_KEY') or (secret.read_text(encoding='utf-8-sig').strip() if secret.exists() else '')
 def amap(endpoint,**params):
     if not key:raise ValueError('未配置高德服务')
@@ -53,8 +54,8 @@ class App(SimpleHTTPRequestHandler):
         super().end_headers()
     def sdk(self,u):
         try:
-            js=(root/'private/js.key').read_text(encoding='utf-8-sig').strip()
-            code=(root/'private/js.secret').read_text(encoding='utf-8-sig').strip()
+            js=(key_dir/'js.key').read_text(encoding='utf-8-sig').strip()
+            code=(key_dir/'js.secret').read_text(encoding='utf-8-sig').strip()
             if not js or not code or js==key:return self.send_error(503)
             if u.path=='/amap-web.json':
                 body=json.dumps(dict(key=js,proxy=True)).encode()
@@ -103,16 +104,17 @@ class CampusLAN(ThreadingHTTPServer):
 
 if __name__=='__main__':
     handler=partial(App,directory=str(root/'public'))
-    local=ThreadingHTTPServer(('127.0.0.1',8765),handler)
+    port=int(os.getenv('CDUT_PORT','8765'))
+    local=ThreadingHTTPServer(('127.0.0.1',port),handler)
     address=os.getenv('CDUT_WIFI','192.168.10.101/24')
-    if address:
+    if address and address!='off':
         interface=ipaddress.IPv4Interface(address)
         try:
-            wifi=CampusLAN((str(interface.ip),8765),handler)
+            wifi=CampusLAN((str(interface.ip),port),handler)
         except OSError as exc:
             print(f'Wi-Fi unavailable ({exc}). USB and localhost still available.')
         else:
             wifi.subnet=interface.network
             threading.Thread(target=wifi.serve_forever,daemon=True).start()
-            print(f'Wi-Fi: http://{interface.ip}:8765/')
+            print(f'Wi-Fi: http://{interface.ip}:{port}/')
     local.serve_forever()

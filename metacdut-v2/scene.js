@@ -158,6 +158,49 @@ export async function create(places,pick,drop,onYaw,onProgress){
  }
  const downloads=tileQueue(mobile)
  let initialTiles,reported=0,firstFrame=false
+ const model=$('model'),progress=$('gsStatus')
+ let session,gaussian,notice
+ function refresh(){dirty=true}
+ function resetModel(){
+  session?.abort()
+  session=gaussian=null
+  model.setAttribute('aria-pressed','false')
+  model.title='切换到高斯模型'
+  model.setAttribute('aria-label',model.title)
+  clearTimeout(notice);progress.hidden=true
+  scheduled=0;refresh()
+ }
+ model.onclick=async()=>{
+  if(session){resetModel();return}
+  const control=session=new AbortController()
+  const {signal}=control
+  model.setAttribute('aria-pressed','true')
+  model.title='切换到三角网格模型'
+  model.setAttribute('aria-label',model.title)
+  clearTimeout(notice)
+  progress.textContent='正在加载高斯模型…';progress.hidden=false
+  function failure(error){
+   if(signal.aborted)return
+   console.error(error)
+   resetModel()
+   progress.textContent='高斯模型加载失败，已恢复网格模型'
+   progress.hidden=false
+   notice=setTimeout(()=>progress.hidden=true,4000)
+  }
+  function status(done,total){
+   if(done==null){clearTimeout(timeout);progress.hidden=true;return}
+   const text='正在加载高斯模型 '+done+' / '+total
+   if(progress.textContent!==text)progress.textContent=text
+  }
+  const timeout=setTimeout(()=>failure(Error('高斯模型启动超时')),30000)
+  signal.addEventListener('abort',()=>clearTimeout(timeout),{once:true})
+  try{
+   const {createGaussian}=await import('./gaussian.js')
+   if(signal.aborted)return
+   const layer=await createGaussian({renderer:r,scene,camera:cam,target:ctrl.target,tiles,mobile,signal,refresh,status,failure})
+   if(!signal.aborted)gaussian=layer
+  }catch(e){failure(e)}
+ }
  function schedule(){
   const fr=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
   const order=tiles.map(t=>{t.inView=fr.intersectsBox(t.box);t.d=t.box.distanceToPoint(cam.position);t.score=t.d+.7*t.box.getCenter(new V()).distanceTo(ctrl.target)+(t.inView?0:10000);return t}).sort((a,b)=>a.score-b.score)
@@ -170,7 +213,8 @@ export async function create(places,pick,drop,onYaw,onProgress){
    let level=0
    if(t.inView&&i<(mobile?7:15)&&t.d<(mobile?480:760))level=1
    if(level&&i<(mobile?2:5)&&t.d<240)level=2
-   if(!t.base||!firstFrame)level=0
+   if(session&&t.base&&!gaussian?.covers(t))continue
+   if(!t.base||!firstFrame||session)level=0
    if(t.busy||t.failed)continue
    if(!level&&t.fine){dispose(t.fine);t.fine=null;t.level=0;t.base.visible=true;dirty=true}
    if(!t.base||level!==t.level)tasks.push([t,level])
@@ -240,7 +284,13 @@ export async function create(places,pick,drop,onYaw,onProgress){
    if(x>=1)flight=null
   }
   if(dirty){
-   r.render(scene,cam);showNames();dirty=false
+   for(const t of tiles){
+    const visible=!gaussian?.covers(t)
+    if(t.base)t.base.visible=visible&&!t.fine
+    if(t.fine)t.fine.visible=visible
+   }
+   dirty=false
+   r.render(scene,cam);showNames()
    if(onProgress&&initialTiles){
     const count=initialTiles.filter(t=>t.base).length
     if(count!==reported)onProgress(count,initialTiles.length)
@@ -258,7 +308,11 @@ export async function create(places,pick,drop,onYaw,onProgress){
   // A failed overview tile must not permanently block the rest of the campus.
   if(!firstFrame&&initialTiles?.every(t=>t.base||t.failed))firstFrame=true
   if(tiles.length&&time>scheduled&&(!tiles.every(t=>t.base)||time-lastMove>140||userPoint)){scheduled=time+450;schedule()}
-  if(firstFrame&&running===0)downloads.fill(tiles,cam)
+  if(firstFrame){
+   if(model.disabled)model.disabled=false
+   if(gaussian)gaussian.tick(time)
+   else if(!session&&running===0)downloads.fill(tiles,cam)
+  }
  }
  requestAnimationFrame(loop)
  await dec.ready
