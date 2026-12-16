@@ -5,7 +5,7 @@ import {resolve} from 'node:path'
 // Only allow-listed files enter the Pages artifact.
 const out='dist-next'
 mkdirSync(out)
-for(const file of ['boundary.json','places.json','geo.js','ground.bin','clearance.bin','overview.json','overview.webp','style.css','fonts']){
+for(const file of ['boundary.json','places.json','geo.js','ground.bin','clearance.bin','overview.json','overview.webp','facades.webp','style.css','fonts']){
  cpSync('public/'+file,out+'/'+file,{recursive:true})
 }
 for(const file of ['index.html','theme.css','manifest.webmanifest']){

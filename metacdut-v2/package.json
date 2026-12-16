@@ -13,5 +13,8 @@
     "playwright-core": "^1.66.0",
     "sharp": "^0.35.6",
     "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "three-mesh-bvh": "0.9.2"
   }
 }

@@ -1,3 +1,5 @@
+import {layout,width as facadeWidth} from './facade.mjs'
+import offsets from './facade-offsets.json'
 import * as T from 'three'
 import {campusControls} from './controls.js'
 import {tileQueue} from './tileQueue.mjs'
@@ -116,6 +118,95 @@ export async function create(places,pick,drop,onYaw,onProgress){
  const sun=new T.DirectionalLight(0xfff7ed,1.7);sun.position.set(-400,850,180);scene.add(sun)
  const ground=new T.Mesh(new T.PlaneGeometry(w/sx,h/sy),new T.MeshBasicMaterial({map:atlas,alphaTest:.5}))
  ground.rotation.x=-Math.PI/2;ground.position.set((w/2-ox)/sx,478,(h/2-oy)/sy);scene.add(ground)
+ // Complementary screen-space masks keep both meshes opaque and depth-tested.
+ // All submeshes of one LOD share the same threshold, including during recompilation.
+ function masked(material,range){
+  material.onBeforeCompile=shader=>{
+   shader.uniforms.lodRange={value:range}
+   shader.fragmentShader='uniform vec2 lodRange;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`
+    #include <clipping_planes_fragment>
+    if(lodRange.x>0.0 || lodRange.y<1.0){
+     float noise=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(0.06711056,0.00583715))));
+     if(noise<lodRange.x || noise>=lodRange.y) discard;
+    }
+   `)
+  }
+  return material
+ }
+ const fades=new Map(),reduceMotion=matchMedia('(prefers-reduced-motion: reduce)')
+ function finish(t,old){
+  if(old===t.base)old.visible=false
+  else dispose(old)
+  fades.delete(t)
+  scheduled=0
+ }
+ function switchLevel(t,fine,level){
+  const old=t.fine||t.base,next=fine||t.base
+  t.fine=fine;t.level=level
+  next.visible=true
+  if(fine)scene.add(fine)
+  if(!t.inView||reduceMotion.matches)finish(t,old)
+  else fades.set(t,{old,next})
+  dirty=true
+ }
+ function animateLevels(time){
+  for(const [t,fade] of fades){
+   fade.start??=time
+   const x=Math.min(1,(time-fade.start)/180)
+   const u=x*x*(3-2*x)
+   fade.next.userData.range.set(0,u)
+   fade.old.userData.range.set(u,1)
+   if(x===1){
+    if(fade.old===t.base)t.base.userData.range.set(0,1)
+    finish(t,fade.old)
+   }
+   dirty=true
+  }
+ }
+ // Stream a single shared facade atlas after the opening frame. Keep the
+ // original top-down UVs on roofs and as fallback if this texture is missing.
+ let facadeMap,facadeStarted=false
+ const pendingWalls=[]
+ function prepareWalls(){
+  facadeStarted=true
+  new T.TextureLoader().load('/facades.webp',map=>{
+   map.colorSpace=T.SRGBColorSpace
+   map.flipY=false
+   map.generateMipmaps=false
+   map.minFilter=T.LinearFilter
+   facadeMap=map
+   pendingWalls.push(...tiles.filter(t=>t.base).sort((a,b)=>a.score-b.score))
+  },undefined,()=>console.warn('立面贴图不可用，保留概览贴图'))
+ }
+ function applyWalls(t){
+  const base=t.base,g=base.geometry,idx=g.index.array,pos=g.attributes.position.array
+  const data=[],coords=[],used=new Uint8Array(idx.length/3)
+  const height=facadeMap.image.height
+  const end=layout(pos,idx,offsets[t.id],(i,k,x,y,w,h,f)=>{
+   used[i/3]=1
+   for(let j=0;j<3;j++){
+    const p=idx[i+(j+k)%3]*3
+    data.push(pos[p],pos[p+1],pos[p+2])
+   }
+   coords.push((x+.5)/facadeWidth,(y+.5)/height,
+    (x+w-.5)/facadeWidth,(y+.5)/height,
+    (x+.5+f*(w-1))/facadeWidth,(y+h-.5)/height)
+  })
+  if(!data.length||end!==(offsets[t.id+1]??height))return
+  const walls=new T.BufferGeometry()
+  walls.setAttribute('position',new T.Float32BufferAttribute(data,3))
+  walls.setAttribute('uv',new T.Float32BufferAttribute(coords,2))
+  const mesh=new T.Mesh(walls,masked(new T.MeshBasicMaterial({map:facadeMap,side:T.DoubleSide}),base.userData.range))
+  mesh.userData.tileId=t.id
+  base.add(mesh)
+  let n=0
+  for(let i=0;i<idx.length;i+=3){
+   if(!used[i/3]){idx[n++]=idx[i];idx[n++]=idx[i+1];idx[n++]=idx[i+2]}
+  }
+  g.index.needsUpdate=true
+  g.setDrawRange(0,n)
+  dirty=true
+ }
  async function coarse(t){
   const res=await fetch('/tiles/'+t.id+'-base.bin')
   if(!res.ok)throw Error('Missing overview tile')
@@ -128,11 +219,14 @@ export async function create(places,pick,drop,onYaw,onProgress){
    uv[2*i]=(ox+pos[i*3]*sx)/w;uv[2*i+1]=1-(oy+pos[i*3+2]*sy)/h
   }
   g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('uv',new T.BufferAttribute(uv,2));g.setIndex(new T.BufferAttribute(idx,1));g.computeVertexNormals()
-  t.base=new T.Mesh(g,overview);t.base.userData.tileId=t.id;scene.add(t.base);dirty=true
+  const range=new T.Vector2(0,1)
+  t.base=new T.Mesh(g,masked(overview.clone(),range));t.base.userData.range=range;t.base.userData.tileId=t.id;scene.add(t.base);dirty=true
+  if(facadeMap)pendingWalls.push(t)
  }
  async function load(t,l){
   if(!l)return coarse(t)
   const a=await downloads.get(t,l),view=new DataView(a),group=new T.Group()
+  const range=group.userData.range=new T.Vector2(0,1)
   let i=0
   while(i<a.byteLength){
    const read=()=>{i+=4;return view.getUint32(i-4,true)}
@@ -149,12 +243,11 @@ export async function create(places,pick,drop,onYaw,onProgress){
    const img=await createImageBitmap(new Blob([new Uint8Array(a,i,size)],{type:'image/jpeg'}));i+=size
    const map=new T.Texture(img);map.flipY=false;map.colorSpace=T.SRGBColorSpace;map.needsUpdate=true
    map.addEventListener('dispose',()=>img.close())
-   const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({map,side:T.DoubleSide}))
+   const mesh=new T.Mesh(geo,masked(new T.MeshBasicMaterial({map,side:T.DoubleSide}),range))
    mesh.userData.tileId=t.id
    group.add(mesh)
   }
-  dispose(t.fine);t.fine=group;t.level=l;t.base.visible=false
-  scene.add(group);dirty=true
+  switchLevel(t,group,l)
  }
  const downloads=tileQueue(mobile)
  let initialTiles,reported=0,firstFrame=false
@@ -171,8 +264,8 @@ export async function create(places,pick,drop,onYaw,onProgress){
    if(t.inView&&i<(mobile?7:15)&&t.d<(mobile?480:760))level=1
    if(level&&i<(mobile?2:5)&&t.d<240)level=2
    if(!t.base||!firstFrame)level=0
-   if(t.busy||t.failed)continue
-   if(!level&&t.fine){dispose(t.fine);t.fine=null;t.level=0;t.base.visible=true;dirty=true}
+   if(t.busy||t.failed||fades.has(t))continue
+   if(!level&&t.fine)switchLevel(t,null,0)
    if(!t.base||level!==t.level)tasks.push([t,level])
   }
   tasks.sort((a,b)=>Number(a[1]>0)-Number(b[1]>0))
@@ -239,6 +332,9 @@ export async function create(places,pick,drop,onYaw,onProgress){
    ctrl.update()
    if(x>=1)flight=null
   }
+  if(firstFrame&&!facadeStarted)prepareWalls()
+  for(let i=0;i<2&&pendingWalls.length;i++)applyWalls(pendingWalls.shift())
+  if(fades.size)animateLevels(time)
   if(dirty){
    r.render(scene,cam);showNames();dirty=false
    if(onProgress&&initialTiles){
