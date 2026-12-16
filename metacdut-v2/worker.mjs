@@ -86,7 +86,8 @@ export default {
   if(!['GET','HEAD'].includes(req.method))return new Response(null,{status:405})
   try{
    if(path.startsWith('/tiles/')||path.startsWith('/dom/'))return await asset(req,url,env,ctx)
-   if(req.headers.get('Sec-Fetch-Site')==='cross-site')return new Response(null,{status:403})
+   const isMapApi=path.startsWith('/api/')||path==='/amap-web.json'||path.startsWith('/_AMapService/')
+   if(isMapApi&&req.headers.get('Sec-Fetch-Site')==='cross-site')return new Response(null,{status:403})
    if(path==='/amap-web.json')return env.AMAP_JS_KEY&&env.AMAP_JS_SECRET?json({key:env.AMAP_JS_KEY,proxy:true}):error('未配置地图服务',503)
    if(path.startsWith('/_AMapService/'))return await sdk(url,env)
    if(path.startsWith('/api/'))return await api(url,env)
