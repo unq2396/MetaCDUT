@@ -5,7 +5,7 @@ import {Ray,Vector3,Frustum,Matrix4} from 'three'
 export function tileQueue(mobile){
  const pending=new Map(),ready=new Set(),retryAt=new Map()
  const cache=globalThis.caches?.open('metacdut-mesh-r4').catch(()=>null)
- const urlFor=(t,l)=>'/tiles/'+t.id+'-'+l+'-r4.bin'
+ const urlFor=(t,l)=>'/tiles/'+t.id+'-'+l+'-r4.bin'+(t.id===38&&l===1?'?uv=2':'')
  let background=0
  async function read(url,low){
   const store=await cache

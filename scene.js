@@ -179,7 +179,7 @@ export async function create(places,pick,drop,onYaw,onProgress){
  }
  // Store every level in the same meshopt + baked WebP container.
  async function load(t,l){
-  const a=l?await downloads.get(t,l):await modelFile('/tiles/'+t.id+'-0-r4.bin')
+  const a=l?await downloads.get(t,l):await modelFile('/tiles/'+t.id+'-0-r4.bin'+(t.id===38?'?uv=2':t.id===43?'?mesh=2':''))
   const view=new DataView(a),group=new T.Group()
   const range=group.userData.range=new T.Vector2(0,1)
   // Preserve native 2048 assets. Bound the decoded mobile texture allocation per HD tile.

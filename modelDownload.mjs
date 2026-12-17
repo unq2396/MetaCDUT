@@ -48,7 +48,12 @@ export async function trackModel(request){
 }
 
 export function modelFile(url,options,read=res=>res.arrayBuffer()){
- return trackModel(fetch(url,options).then(res=>{
+ return trackModel(fetch(url,options).then(async res=>{
+  // Retry a transient edge miss once during a mesh rollout.
+  if(res.status===404&&url.startsWith('/tiles/')){
+   const retry=url+(url.includes('?')?'&':'?')+'retry=1'
+   res=await fetch(retry,{...options,cache:'reload'})
+  }
   if(!res.ok||res.headers.get('content-type')?.includes('text/html'))throw Error('Missing model file '+url)
   return read(res)
  }))
