@@ -64,7 +64,7 @@ aside{right:var(--space);top:50%;transform:translateY(-50%);display:grid;gap:9px
  #mini,body.guiding #mini{left:12px;right:auto;bottom:var(--map-bottom);width:var(--mini-size);height:var(--mini-size)}
  #mini:not(.large) #baseMap{left:8px;top:8px;width:36px}
  #mini:not(.large) button{right:8px;padding:0;width:36px}
- #mini:not(.large) #expand{top:8px}
+ #mini:not(.large) #expand{left:8px;bottom:8px}
  #mini.large,body.guiding #mini.large{width:calc(100% - 24px);height:var(--map-height)}
  aside,body.guiding aside{bottom:auto;transform:none;top:clamp(var(--tools-top),calc(50% - var(--tools-height,224px)/2),calc(100% - var(--tools-bottom) - var(--tools-height,224px)))}
  #toast{bottom:calc(var(--map-bottom) + var(--mini-size) + 10px)}
@@ -147,6 +147,8 @@ aside{right:var(--space);top:50%;transform:translateY(-50%);display:grid;gap:9px
  body:has(#panel:not([hidden]) :is(#planner,#results,#details):not([hidden])) #mini:not(.large){max-height:calc(50vw - 48px)}
  body:has(:is(#planner,#results,#details):not([hidden])) #panel{max-height:calc(100dvh - 96px)}
 }
+#mini #expand{top:auto;right:auto;left:12px;bottom:12px}
+#mini.vector #expand{bottom:clamp(8px,calc(100% - 90px),26px)}
 #mini #baseMap{left:12px;right:auto;font-size:12px;color:var(--green);padding:0 10px}
 #amap{position:absolute;inset:0;visibility:hidden;pointer-events:none}
 #mini.vector #amap{visibility:visible;pointer-events:auto;touch-action:none}
