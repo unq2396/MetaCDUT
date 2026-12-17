@@ -13,3 +13,5 @@ dist-next/
 .wrangler/
 .dev.vars*
 .env*
+public/gaussian/
+public/chunks/

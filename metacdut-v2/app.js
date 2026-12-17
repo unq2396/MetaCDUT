@@ -345,9 +345,21 @@ function pick(p,keepView=false){
  selected=p;shut();clearRoute();show('planner',false);show('details');$('name').textContent=p.name;$('kind').textContent=p.category
  scene?.select(p);marks.clearLayers();marker(p,routeColor('selected','#ed6242'));if(!keepView)centerMap(p,18)
 }
+const recentKey='metacdut.recentPlaces.v1'
+let recent=[]
+try{
+ const saved=JSON.parse(localStorage.getItem(recentKey))
+ if(Array.isArray(saved))recent=saved.slice(0,10).filter(p=>typeof p?.name==='string'&&typeof p.category==='string'&&Number.isFinite(p.lng)&&Number.isFinite(p.lat))
+}catch{}
+const samePlace=(a,b)=>a.name===b.name&&dist(a,b)<10
+function rememberPlace(p){
+ const {name,category,lng,lat}=p
+ recent=[{name,category,lng,lat,catalog:places.includes(p)},...recent.filter(o=>!samePlace(o,p))].slice(0,10)
+ try{localStorage.setItem(recentKey,JSON.stringify(recent))}catch{}
+}
 function results(items){
  const box=$('results');box.replaceChildren();show('results');show('details',false);show('planner',false)
- for(const p of items){const b=document.createElement('button'),s=document.createElement('span');b.textContent=p.name;s.textContent=p.category;b.append(s);b.onclick=()=>pick(p);box.append(b)}
+ for(const p of items){const b=document.createElement('button'),s=document.createElement('span');b.textContent=p.name;s.textContent=p.category;b.append(s);b.onclick=()=>{rememberPlace(p);pick(p)};box.append(b)}
  if(!items.length){const b=document.createElement('button');b.textContent='没有匹配的地点，可在地图上选点';b.onclick=()=>shut();box.append(b)}
 }
 function inCampus({lng:x,lat:y},ring){
@@ -365,8 +377,23 @@ function search(){
  clearTimeout(searchTimer);const seq=++searchId,q=query.value.trim()
  show('clear',true)
  const aliases={'六教':'第六教学楼','水图':'水上图书馆','东图':'东区图书馆','食堂':'餐厅','一教':'第一教学楼','二教':'第二教学楼'}
- const list=places.filter(p=>p.name.includes(aliases[q]||q))
- results(list)
+ const matches=p=>p.name.includes(aliases[q]||q)
+ const list=places.filter(matches)
+ function render(remote=[]){
+  const all=list.concat(remote),top=[]
+  for(const saved of recent.filter(matches)){
+   let p=all.find(o=>samePlace(o,saved))
+   if(!p&&!saved.catalog){
+    const [lng,lat]=vectorPoint(saved)
+    if(inCampus({lng,lat},campusRing))p=saved
+   }
+   if(p&&!top.some(o=>samePlace(o,p)))top.push(p)
+  }
+  results(top.concat(all.filter(p=>!top.includes(p))))
+ }
+ render()
+ $('results').scrollTop=0
+ if(!campusRing.length&&recent.length)boundaryReady.then(()=>{if(seq===searchId)render()})
  if(q)searchTimer=setTimeout(async()=>{
   try{const data=await (await fetch('/api/search?q='+encodeURIComponent(q))).json()
    if(seq!==searchId)return
@@ -374,7 +401,7 @@ function search(){
    await boundaryReady
    const ring=campusRing
    if(seq!==searchId)return
-   results(list.concat(data.filter(p=>inCampus(p,ring)).map(wgs).filter(p=>!list.some(o=>dist(o,p)<10))))
+   render(data.filter(p=>inCampus(p,ring)).map(wgs).filter(p=>!list.some(o=>dist(o,p)<10)))
   }catch{if(seq===searchId)msg('仅显示本地地点')}
  },380)
 }

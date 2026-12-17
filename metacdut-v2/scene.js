@@ -120,14 +120,15 @@ export async function create(places,pick,drop,onYaw,onProgress){
  ground.rotation.x=-Math.PI/2;ground.position.set((w/2-ox)/sx,478,(h/2-oy)/sy);scene.add(ground)
  // Complementary screen-space masks keep both meshes opaque and depth-tested.
  // All submeshes of one LOD share the same threshold, including during recompilation.
- function masked(material,range){
+ function masked(material,range,tile){
   material.onBeforeCompile=shader=>{
    shader.uniforms.lodRange={value:range}
-   shader.fragmentShader='uniform vec2 lodRange;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`
+   shader.uniforms.gsCoverage=tile.coverage
+   shader.fragmentShader='uniform float gsCoverage; uniform vec2 lodRange;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`
     #include <clipping_planes_fragment>
-    if(lodRange.x>0.0 || lodRange.y<1.0){
+    if(gsCoverage>0.0 || lodRange.x>0.0 || lodRange.y<1.0){
      float noise=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(0.06711056,0.00583715))));
-     if(noise<lodRange.x || noise>=lodRange.y) discard;
+     if(noise<gsCoverage || noise<lodRange.x || noise>=lodRange.y) discard;
     }
    `)
   }
@@ -145,7 +146,7 @@ export async function create(places,pick,drop,onYaw,onProgress){
   t.fine=fine;t.level=level
   next.visible=true
   if(fine)scene.add(fine)
-  if(!t.inView||reduceMotion.matches)finish(t,old)
+  if(!t.inView||gaussian?.covers(t)||reduceMotion.matches)finish(t,old)
   else fades.set(t,{old,next})
   dirty=true
  }
@@ -196,7 +197,7 @@ export async function create(places,pick,drop,onYaw,onProgress){
   const walls=new T.BufferGeometry()
   walls.setAttribute('position',new T.Float32BufferAttribute(data,3))
   walls.setAttribute('uv',new T.Float32BufferAttribute(coords,2))
-  const mesh=new T.Mesh(walls,masked(new T.MeshBasicMaterial({map:facadeMap,side:T.DoubleSide}),base.userData.range))
+  const mesh=new T.Mesh(walls,masked(new T.MeshBasicMaterial({map:facadeMap,side:T.DoubleSide}),base.userData.range,t))
   mesh.userData.tileId=t.id
   base.add(mesh)
   let n=0
@@ -220,7 +221,7 @@ export async function create(places,pick,drop,onYaw,onProgress){
   }
   g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('uv',new T.BufferAttribute(uv,2));g.setIndex(new T.BufferAttribute(idx,1));g.computeVertexNormals()
   const range=new T.Vector2(0,1)
-  t.base=new T.Mesh(g,masked(overview.clone(),range));t.base.userData.range=range;t.base.userData.tileId=t.id;scene.add(t.base);dirty=true
+  t.base=new T.Mesh(g,masked(overview.clone(),range,t));t.base.userData.range=range;t.base.userData.tileId=t.id;scene.add(t.base);dirty=true
   if(facadeMap)pendingWalls.push(t)
  }
  async function load(t,l){
@@ -243,7 +244,7 @@ export async function create(places,pick,drop,onYaw,onProgress){
    const img=await createImageBitmap(new Blob([new Uint8Array(a,i,size)],{type:'image/jpeg'}));i+=size
    const map=new T.Texture(img);map.flipY=false;map.colorSpace=T.SRGBColorSpace;map.needsUpdate=true
    map.addEventListener('dispose',()=>img.close())
-   const mesh=new T.Mesh(geo,masked(new T.MeshBasicMaterial({map,side:T.DoubleSide}),range))
+   const mesh=new T.Mesh(geo,masked(new T.MeshBasicMaterial({map,side:T.DoubleSide}),range,t))
    mesh.userData.tileId=t.id
    group.add(mesh)
   }
@@ -251,6 +252,69 @@ export async function create(places,pick,drop,onYaw,onProgress){
  }
  const downloads=tileQueue(mobile)
  let initialTiles,reported=0,firstFrame=false
+ const model=$('model'),progress=$('gsStatus')
+ const label=progress.querySelector('span'),bar=progress.querySelector('progress')
+ let session,gaussian,notice,hasLoadedGaussian=false
+ function refresh(){dirty=true}
+ function resetModel(){
+  session?.abort()
+  session=gaussian=null
+  model.setAttribute('aria-busy','false')
+  model.setAttribute('aria-pressed','false')
+  model.title='切换到高斯模型'
+  model.setAttribute('aria-label',model.title)
+  clearTimeout(notice);progress.hidden=true
+  scheduled=0;refresh()
+ }
+ model.onclick=async()=>{
+  if(session){
+   if(!gaussian){resetModel();return}
+   const exiting=model.getAttribute('aria-pressed')==='true'
+   gaussian.setExiting(exiting)
+   model.setAttribute('aria-pressed',String(!exiting))
+   model.title=exiting?'切换到高斯模型':'切换到三角网格模型'
+   model.setAttribute('aria-label',model.title)
+   progress.hidden=true
+   return
+  }
+  const control=session=new AbortController()
+  model.setAttribute('aria-busy','true')
+  const {signal}=control
+  model.setAttribute('aria-pressed','true')
+  model.title='切换到三角网格模型'
+  model.setAttribute('aria-label',model.title)
+  clearTimeout(notice)
+  progress.classList.remove('error')
+  label.textContent='正在加载高斯模型'
+  bar.value=0;progress.hidden=hasLoadedGaussian
+  function failure(error){
+   if(signal.aborted)return
+   console.error(error)
+   resetModel()
+   progress.classList.add('error')
+   label.textContent='高斯模型加载失败，已恢复网格模型'
+   progress.hidden=false
+   notice=setTimeout(()=>progress.hidden=true,4000)
+  }
+  function status(done,total){
+   if(done==null){
+    hasLoadedGaussian=true
+    model.setAttribute('aria-busy','false')
+    clearTimeout(timeout);progress.hidden=true;return
+   }
+   if(hasLoadedGaussian)return
+   if(bar.max!==total)bar.max=total
+   if(bar.value!==done)bar.value=done
+  }
+  const timeout=setTimeout(()=>failure(Error('高斯模型启动超时')),30000)
+  signal.addEventListener('abort',()=>clearTimeout(timeout),{once:true})
+  try{
+   const {createGaussian}=await import('./gaussian.js')
+   if(signal.aborted)return
+   const layer=await createGaussian({renderer:r,scene,camera:cam,target:ctrl.target,tiles,mobile,signal,refresh,status,failure})
+   if(!signal.aborted)gaussian=layer
+  }catch(e){failure(e)}
+ }
  function schedule(){
   const fr=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
   const order=tiles.map(t=>{t.inView=fr.intersectsBox(t.box);t.d=t.box.distanceToPoint(cam.position);t.score=t.d+.7*t.box.getCenter(new V()).distanceTo(ctrl.target)+(t.inView?0:10000);return t}).sort((a,b)=>a.score-b.score)
@@ -263,7 +327,8 @@ export async function create(places,pick,drop,onYaw,onProgress){
    let level=0
    if(t.inView&&i<(mobile?7:15)&&t.d<(mobile?480:760))level=1
    if(level&&i<(mobile?2:5)&&t.d<240)level=2
-   if(!t.base||!firstFrame)level=0
+   if(session&&t.base&&!gaussian?.covers(t))continue
+   if(!t.base||!firstFrame||session)level=0
    if(t.busy||t.failed||fades.has(t))continue
    if(!level&&t.fine)switchLevel(t,null,0)
    if(!t.base||level!==t.level)tasks.push([t,level])
@@ -334,9 +399,20 @@ export async function create(places,pick,drop,onYaw,onProgress){
   }
   if(firstFrame&&!facadeStarted)prepareWalls()
   for(let i=0;i<2&&pendingWalls.length;i++)applyWalls(pendingWalls.shift())
+  if(gaussian?.tick(time,lastMove))resetModel()
   if(fades.size)animateLevels(time)
   if(dirty){
-   r.render(scene,cam);showNames();dirty=false
+   ground.visible=!gaussian||tiles[0].coverage.value<1
+   for(const t of tiles){
+    const visible=!gaussian?.covers(t)
+    if(t.base)t.base.visible=visible&&!t.fine
+    if(t.fine)t.fine.visible=visible
+    // Both mesh levels need to render their complementary masks during a fade.
+    const fade=fades.get(t)
+    if(fade)fade.old.visible=visible
+   }
+   dirty=false
+   r.render(scene,cam);showNames()
    if(onProgress&&initialTiles){
     const count=initialTiles.filter(t=>t.base).length
     if(count!==reported)onProgress(count,initialTiles.length)
@@ -354,7 +430,10 @@ export async function create(places,pick,drop,onYaw,onProgress){
   // A failed overview tile must not permanently block the rest of the campus.
   if(!firstFrame&&initialTiles?.every(t=>t.base||t.failed))firstFrame=true
   if(tiles.length&&time>scheduled&&(!tiles.every(t=>t.base)||time-lastMove>140||userPoint)){scheduled=time+450;schedule()}
-  if(firstFrame&&running===0)downloads.fill(tiles,cam)
+  if(firstFrame){
+   if(model.disabled)model.disabled=false
+   if(!session&&running===0)downloads.fill(tiles,cam)
+  }
  }
  requestAnimationFrame(loop)
  await dec.ready
@@ -364,6 +443,7 @@ export async function create(places,pick,drop,onYaw,onProgress){
  if(!Array.isArray(manifest)||!manifest.length)throw Error('Empty model index')
  tiles=manifest
  for(const t of tiles){
+  t.coverage={value:0}
   t.level=0
   t.box=new T.Box3(new V(...t.bounds.map(b=>b[0])),new V(...t.bounds.map(b=>b[1])))
  }

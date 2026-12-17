@@ -1,12 +1,13 @@
 {
   "private": true,
   "scripts": {
-    "build": "esbuild app.js --bundle --minify --outfile=public/bundle.js --loader:.png=file",
+    "build": "node frontend.mjs",
     "start": "python server.py",
     "pages": "node build.mjs"
   },
   "dependencies": {
     "@fontsource/orbitron": "^5.3.1",
+    "@sparkjsdev/spark": "2.4.0",
     "esbuild": "^0.28.2",
     "leaflet": "^1.9.4",
     "meshoptimizer": "^0.25.0",

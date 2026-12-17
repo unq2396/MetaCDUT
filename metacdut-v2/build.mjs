@@ -1,3 +1,4 @@
+import {frontend} from './frontend.mjs'
 import {build} from 'esbuild'
 import {cpSync,readFileSync,writeFileSync,mkdirSync,renameSync,existsSync,rmSync} from 'node:fs'
 import {resolve} from 'node:path'
@@ -13,8 +14,8 @@ for(const file of ['index.html','theme.css','manifest.webmanifest']){
 }
 writeFileSync(out+'/_headers','/*\n  Permissions-Policy: geolocation=(self)\n  Referrer-Policy: strict-origin-when-cross-origin\n  X-Content-Type-Options: nosniff\n')
 writeFileSync(out+'/404.html','<!doctype html><title>404</title>404')
-writeFileSync(out+'/_routes.json',JSON.stringify({version:1,include:['/','/tiles/*','/dom/*','/api/*','/amap-web.json','/_AMapService/*'],exclude:[]}))
-await build({entryPoints:['app.js'],bundle:true,minify:true,outfile:out+'/bundle.js',loader:{'.png':'file'}})
+writeFileSync(out+'/_routes.json',JSON.stringify({version:1,include:['/','/tiles/*','/dom/*','/gaussian/*','/api/*','/amap-web.json','/_AMapService/*'],exclude:[]}))
+await frontend(out)
 await build({entryPoints:['worker.mjs'],bundle:true,format:'esm',outfile:out+'/_worker.js'})
 if(existsSync('dist')){
  if(!existsSync('dist/_routes.json'))throw Error('Unexpected dist folder')

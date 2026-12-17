@@ -157,23 +157,32 @@ aside{right:var(--space);top:50%;transform:translateY(-50%);display:grid;gap:9px
  body.guiding aside{grid-template-columns:repeat(2,40px)}
 }
 
-#modelLoading{
+:is(#modelLoading,#gsStatus){
  position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:5;
  pointer-events:none;display:grid;gap:12px;padding:16px 22px;
  background:rgba(255,255,255,.96);color:#007d6b;border-radius:14px;
  box-shadow:0 4px 22px #06192426;font-size:14px;letter-spacing:1px;
  white-space:nowrap;transition:opacity .25s;animation:model-appear .2s .25s backwards;
 }
-#modelLoading span{display:flex;align-items:center;gap:12px}
-#modelLoading span::before{
+:is(#modelLoading,#gsStatus) span{display:flex;align-items:center;gap:12px}
+:is(#modelLoading,#gsStatus) span::before{
  content:"";width:17px;height:17px;border:2px solid currentColor;
  border-right-color:transparent;border-radius:50%;animation:model-spin .9s linear infinite;
 }
-#modelLoading progress{appearance:none;width:100%;height:3px;border:0;color:inherit;background:#839daa40;accent-color:currentColor}
-#modelLoading progress::-webkit-progress-bar{background:transparent}
-#modelLoading progress::-webkit-progress-value{background:currentColor}
-#modelLoading progress::-moz-progress-bar{background:currentColor}
-#modelLoading.done{opacity:0;animation:none}
+:is(#modelLoading,#gsStatus) progress{appearance:none;width:100%;height:3px;border:0;color:inherit;background:#839daa40;accent-color:currentColor}
+:is(#modelLoading,#gsStatus) progress::-webkit-progress-bar{background:transparent}
+:is(#modelLoading,#gsStatus) progress::-webkit-progress-value{background:currentColor}
+:is(#modelLoading,#gsStatus) progress::-moz-progress-bar{background:currentColor}
+:is(#modelLoading,#gsStatus).done{opacity:0;animation:none}
 @keyframes model-appear{from{opacity:0}to{opacity:1}}
 @keyframes model-spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){#modelLoading span::before{animation:none}}
+@media(prefers-reduced-motion:reduce){:is(#modelLoading,#gsStatus) span::before{animation:none}}
+#model svg{width:22px;height:22px}
+#model[aria-pressed=false] .particles,#model[aria-pressed=true] path:first-child{display:none}
+#model[aria-pressed=true]{color:var(--green)}
+#model:disabled{opacity:.55}
+@media(max-height:465px) and (orientation:landscape){
+ aside{grid-template-columns:repeat(2,40px)}
+}
+#gsStatus[hidden],#gsStatus.error span::before,#gsStatus.error progress{display:none}
+#gsStatus{animation-delay:0s}
