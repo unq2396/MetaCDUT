@@ -1,3 +1,4 @@
+import {modelFile} from './modelDownload.mjs'
 import {Ray,Vector3,Frustum,Matrix4} from 'three'
 
 // The queue holds only metadata. Compressed bytes live in the browser cache.
@@ -20,12 +21,11 @@ export function tileQueue(mobile){
   const controller=new AbortController()
   const timer=setTimeout(()=>controller.abort(),60000)
   try{
-   const res=await fetch(url,{signal:controller.signal,priority:low?'low':'high'})
-   if(!res.ok||res.headers.get('content-type')?.includes('text/html'))throw Error('Missing tile '+url)
-   const bytes=await res.arrayBuffer()
+   const {bytes,headers:sourceHeaders}=await modelFile(url,{signal:controller.signal,priority:low?'low':'high'},
+    async res=>({bytes:await res.arrayBuffer(),headers:res.headers}))
    if(!bytes.byteLength)throw Error('Empty tile '+url)
    if(store){
-    const headers=new Headers({'Date':res.headers.get('date')||new Date().toUTCString()})
+    const headers=new Headers({'Date':sourceHeaders.get('date')||new Date().toUTCString()})
     await store.put(url,new Response(bytes,{headers})).catch(()=>{})
    }
    return ()=>bytes

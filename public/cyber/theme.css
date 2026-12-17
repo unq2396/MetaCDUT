@@ -121,4 +121,3 @@ body :is(#panel,#mini,#navigation,aside) button:not(.label):active {
  border-radius:0;box-shadow:var(--shadow);
 }
 :is(#modelLoading,#gsStatus) span::before{box-shadow:0 0 9px #54f4ff60}
-#model[aria-pressed=true]{color:var(--cyan);border-color:var(--cyan)}

@@ -1,3 +1,4 @@
+import {modelFile} from './modelDownload.mjs'
 export const grid={x0:-1600,z0:-600,width:1000,height:800,step:2,base:460}
 
 // Use the highest surface across all LODs, independently of tile streaming.
@@ -5,9 +6,8 @@ export async function loadSurface(){
  const {x0,z0,width,height,step,base}=grid
  const gap=3
  try{
-  const response=await fetch('/clearance.bin')
-  const data=new Uint8Array(await response.arrayBuffer())
-  if(!response.ok||data.length!==width*height)throw Error('Invalid clearance grid')
+  const data=new Uint8Array(await modelFile('/clearance.bin'))
+  if(data.length!==width*height)throw Error('Invalid clearance grid')
   return (x,z)=>{
    const col=Math.floor((x-x0)/step),row=Math.floor((z-z0)/step)
    const cell=col>=0&&row>=0&&col<width&&row<height?data[row*width+col]:0

@@ -1,3 +1,4 @@
+import {modelFile,trackModel} from './modelDownload.mjs'
 import {layout,width as facadeWidth} from './facade.mjs'
 import offsets from './facade-offsets.json'
 import * as T from 'three'
@@ -102,11 +103,11 @@ export async function create(places,pick,drop,onYaw,onProgress){
   }
  }
  function dispose(g){if(!g)return;scene.remove(g);g.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()})}
- const [ox,oy,sx,sy,w,h]=await (await fetch('/overview.json')).json()
- const atlas=await new T.TextureLoader().loadAsync('/overview.webp')
+ const [ox,oy,sx,sy,w,h]=await modelFile('/overview.json',undefined,res=>res.json())
+ const atlas=await trackModel(new T.TextureLoader().loadAsync('/overview.webp'))
  atlas.colorSpace=T.SRGBColorSpace
  const overview=new T.MeshLambertMaterial({map:atlas,side:T.DoubleSide,alphaTest:.45})
- const heights=new Uint16Array(await (await fetch('/ground.bin')).arrayBuffer())
+ const heights=new Uint16Array(await modelFile('/ground.bin'))
  function road(p){
   const v=local(p),x=(v.x+1600)/10-0.5,z=(v.z+600)/10-0.5
   if(x<0||x>=200||z<0||z>=160)return v
@@ -170,14 +171,14 @@ export async function create(places,pick,drop,onYaw,onProgress){
  const pendingWalls=[]
  function prepareWalls(){
   facadeStarted=true
-  new T.TextureLoader().load('/facades.webp',map=>{
+  trackModel(new T.TextureLoader().loadAsync('/facades.webp')).then(map=>{
    map.colorSpace=T.SRGBColorSpace
    map.flipY=false
    map.generateMipmaps=false
    map.minFilter=T.LinearFilter
    facadeMap=map
    pendingWalls.push(...tiles.filter(t=>t.base).sort((a,b)=>a.score-b.score))
-  },undefined,()=>console.warn('立面贴图不可用，保留概览贴图'))
+  },()=>console.warn('立面贴图不可用，保留概览贴图'))
  }
  function applyWalls(t){
   const base=t.base,g=base.geometry,idx=g.index.array,pos=g.attributes.position.array
@@ -209,9 +210,7 @@ export async function create(places,pick,drop,onYaw,onProgress){
   dirty=true
  }
  async function coarse(t){
-  const res=await fetch('/tiles/'+t.id+'-base.bin')
-  if(!res.ok)throw Error('Missing overview tile')
-  const a=await res.arrayBuffer(),[n,m,vlen]=new Uint32Array(a,0,3),q=new Uint16Array(n*4),idx=new Uint32Array(m)
+  const a=await modelFile('/tiles/'+t.id+'-base.bin'),[n,m,vlen]=new Uint32Array(a,0,3),q=new Uint16Array(n*4),idx=new Uint32Array(m)
   dec.decodeVertexBuffer(new Uint8Array(q.buffer),n,8,new Uint8Array(a,12,vlen))
   dec.decodeIndexBuffer(new Uint8Array(idx.buffer),m,4,new Uint8Array(a,12+vlen))
   const g=new T.BufferGeometry(),pos=new Float32Array(n*3),uv=new Float32Array(n*2)
@@ -431,15 +430,13 @@ export async function create(places,pick,drop,onYaw,onProgress){
   if(!firstFrame&&initialTiles?.every(t=>t.base||t.failed))firstFrame=true
   if(tiles.length&&time>scheduled&&(!tiles.every(t=>t.base)||time-lastMove>140||userPoint)){scheduled=time+450;schedule()}
   if(firstFrame){
-   if(model.disabled)model.disabled=false
+   if(model.disabled&&!$('modelLoading'))model.disabled=false
    if(!session&&running===0)downloads.fill(tiles,cam)
   }
  }
  requestAnimationFrame(loop)
  await dec.ready
- const index=await fetch('/tiles/index.json')
- if(!index.ok)throw Error('Missing model index')
- const manifest=await index.json()
+ const manifest=await modelFile('/tiles/index.json',undefined,res=>res.json())
  if(!Array.isArray(manifest)||!manifest.length)throw Error('Empty model index')
  tiles=manifest
  for(const t of tiles){

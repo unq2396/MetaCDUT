@@ -1,3 +1,4 @@
+import {modelFile} from './modelDownload.mjs'
 import {Group,Frustum,Matrix4,DataTexture,RGFormat,FloatType} from 'three'
 import {SparkRenderer,SplatMesh} from '@sparkjsdev/spark'
 
@@ -81,9 +82,8 @@ function remember(file,bytes,isBase,mobile){
 export async function createGaussian({renderer,scene,camera,target,tiles,mobile,signal,refresh,status,failure}){
  let index=cachedIndex
  if(!index){
-  const response=await fetch('/gaussian/index.json',{signal})
-  if(!response.ok)throw Error('高斯索引不可用')
-  index=new Map((await response.json()).map(t=>[t.id,t.levels]))
+  const manifest=await modelFile('/gaussian/index.json',{signal},res=>res.json())
+  index=new Map(manifest.map(t=>[t.id,t.levels]))
   signal.throwIfAborted()
  }
  const baseLevel=mobile?7:5
@@ -154,9 +154,7 @@ export async function createGaussian({renderer,scene,camera,target,tiles,mobile,
    for(const {file,count} of levels[level]){
     let bytes=baseFiles.get(file)??details.get(file)
     if(!bytes){
-     const res=await fetch('/gaussian/'+file,{signal})
-     if(!res.ok)throw Error(file)
-     bytes=await res.arrayBuffer()
+     bytes=await modelFile('/gaussian/'+file,{signal})
     }
     signal.throwIfAborted()
     // Spark may transfer the input buffer to a worker.

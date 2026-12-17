@@ -1,3 +1,4 @@
+import {startModelActivity} from './modelDownload.mjs'
 import {locationStream} from './locationStream.mjs'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -678,12 +679,14 @@ $('follow').onclick=async()=>{
  startNavigation(false,zoom);pos(realPosition||p,true)
 }
 async function boot(){
+ const endStartup=startModelActivity(0)
  const loading=$('modelLoading'),bar=loading.querySelector('progress')
  const slow=setTimeout(()=>{
   finish()
   msg('模型加载较慢，可先使用二维地图',6000)
  },20000)
  function finish(){
+  endStartup()
   clearTimeout(slow)
   loading.classList.add('done')
   setTimeout(()=>loading.remove(),300)
