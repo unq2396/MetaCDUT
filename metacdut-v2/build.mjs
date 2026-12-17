@@ -14,7 +14,7 @@ for(const file of ['index.html','theme.css','manifest.webmanifest']){
 }
 writeFileSync(out+'/_headers','/*\n  Permissions-Policy: geolocation=(self)\n  Referrer-Policy: strict-origin-when-cross-origin\n  X-Content-Type-Options: nosniff\n')
 writeFileSync(out+'/404.html','<!doctype html><title>404</title>404')
-writeFileSync(out+'/_routes.json',JSON.stringify({version:1,include:['/','/tiles/*','/dom/*','/api/*','/amap-web.json','/_AMapService/*'],exclude:[]}))
+writeFileSync(out+'/_routes.json',JSON.stringify({version:1,include:['/','/tiles/*','/dom/*','/gaussian/*','/api/*','/amap-web.json','/_AMapService/*'],exclude:[]}))
 await frontend(out)
 await build({entryPoints:['worker.mjs'],bundle:true,format:'esm',outfile:out+'/_worker.js'})
 if(existsSync('dist')){

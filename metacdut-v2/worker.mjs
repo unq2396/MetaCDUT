@@ -67,13 +67,13 @@ async function sdk(url,env){
 }
 async function asset(req,url,env,ctx){
  const path=url.pathname
- if(!/^\/(tiles\/(index\.json|24-[12]-r3\.bin|\d+-(base|[12]-r2)\.bin)|dom\/(1[3-9]|20)\/\d+\/\d+\.webp)$/.test(path))return new Response(null,{status:404})
+ if(!/^\/(tiles\/(index\.json|24-[12]-r3\.bin|\d+-(base|[12]-r2)\.bin)|dom\/(1[3-9]|20)\/\d+\/\d+\.webp|gaussian\/(index\.json|\d+-[0-7]-(\d+(-clean)?|mobile)\.sog))$/.test(path))return new Response(null,{status:404})
  const cache=caches.default,key=url.origin+path
  const cached=await cache.match(key)
  if(cached)return req.method==='HEAD'?new Response(null,cached):cached
  const obj=await env.MODELS.get('v2'+path)
  if(!obj)return new Response(null,{status:404})
- const headers={'Content-Type':path.endsWith('.json')?'application/json':path.endsWith('.bin')?'application/octet-stream':'image/webp','ETag':obj.httpEtag,'Cache-Control':path.endsWith('.json')?'public,max-age=60':'public,max-age=86400'}
+ const headers={'Content-Type':path.endsWith('.json')?'application/json':path.endsWith('.webp')?'image/webp':'application/octet-stream','ETag':obj.httpEtag,'Cache-Control':path.endsWith('.json')?'public,max-age=60':'public,max-age=86400'}
  if(req.method==='HEAD')return new Response(null,{headers})
  const response=new Response(obj.body,{headers})
  ctx.waitUntil(cache.put(key,response.clone()))
@@ -85,7 +85,7 @@ export default {
   if(url.protocol==='http:'&&url.hostname==='metacdut.com'){url.protocol='https:';return Response.redirect(url.href,308)}
   if(!['GET','HEAD'].includes(req.method))return new Response(null,{status:405})
   try{
-   if(path.startsWith('/tiles/')||path.startsWith('/dom/'))return await asset(req,url,env,ctx)
+   if(path.startsWith('/tiles/')||path.startsWith('/dom/')||path.startsWith('/gaussian/'))return await asset(req,url,env,ctx)
    const isMapApi=path.startsWith('/api/')||path==='/amap-web.json'||path.startsWith('/_AMapService/')
    if(isMapApi&&req.headers.get('Sec-Fetch-Site')==='cross-site')return new Response(null,{status:403})
    if(path==='/amap-web.json')return env.AMAP_JS_KEY&&env.AMAP_JS_SECRET?json({key:env.AMAP_JS_KEY,proxy:true}):error('未配置地图服务',503)

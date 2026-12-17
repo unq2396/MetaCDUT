@@ -3,6 +3,20 @@ import {test} from 'node:test'
 import worker from './worker.mjs'
 const env={AMAP_SERVICE_KEY:'server-only',AMAP_JS_KEY:'client',AMAP_JS_SECRET:'private'}
 const get=(path,bindings=env)=>worker.fetch(new Request('https://metacdut.com'+path),bindings,{})
+test('Gaussian routes read only the index and SOG chunks from MODELS',async t=>{
+ const keys=[]
+ const original=globalThis.caches
+ globalThis.caches={default:{match:async()=>null}}
+ t.after(()=>{if(original)globalThis.caches=original;else delete globalThis.caches})
+ const bindings={MODELS:{get:async key=>{keys.push(key);return {httpEtag:'"test"'}}}}
+ for(const name of ['index.json','0-0-0.sog','11-0-1-clean.sog','9-7-mobile.sog']){
+  const r=await worker.fetch(new Request('https://metacdut.com/gaussian/'+name,{method:'HEAD'}),bindings,{})
+  assert.equal(r.status,200)
+  assert.equal(keys.at(-1),'v2/gaussian/'+name)
+  assert.equal(r.headers.get('content-type'),name==='index.json'?'application/json':'application/octet-stream')
+ }
+ for(const name of ['other.json','0-8-0.sog','nested/0-0-0.sog'])assert.equal((await get('/gaussian/'+name)).status,404)
+})
 test('search excludes off-campus and invalid points',async t=>{
  t.mock.method(globalThis,'fetch',async url=>{
   assert.equal(new URL(url).searchParams.get('key'),env.AMAP_SERVICE_KEY)

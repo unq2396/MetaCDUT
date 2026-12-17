@@ -120,14 +120,15 @@ export async function create(places,pick,drop,onYaw,onProgress){
  ground.rotation.x=-Math.PI/2;ground.position.set((w/2-ox)/sx,478,(h/2-oy)/sy);scene.add(ground)
  // Complementary screen-space masks keep both meshes opaque and depth-tested.
  // All submeshes of one LOD share the same threshold, including during recompilation.
- function masked(material,range){
+ function masked(material,range,tile){
   material.onBeforeCompile=shader=>{
    shader.uniforms.lodRange={value:range}
-   shader.fragmentShader='uniform vec2 lodRange;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`
+   shader.uniforms.gsCoverage=tile.coverage
+   shader.fragmentShader='uniform float gsCoverage; uniform vec2 lodRange;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`
     #include <clipping_planes_fragment>
-    if(lodRange.x>0.0 || lodRange.y<1.0){
+    if(gsCoverage>0.0 || lodRange.x>0.0 || lodRange.y<1.0){
      float noise=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(0.06711056,0.00583715))));
-     if(noise<lodRange.x || noise>=lodRange.y) discard;
+     if(noise<gsCoverage || noise<lodRange.x || noise>=lodRange.y) discard;
     }
    `)
   }
@@ -196,7 +197,7 @@ export async function create(places,pick,drop,onYaw,onProgress){
   const walls=new T.BufferGeometry()
   walls.setAttribute('position',new T.Float32BufferAttribute(data,3))
   walls.setAttribute('uv',new T.Float32BufferAttribute(coords,2))
-  const mesh=new T.Mesh(walls,masked(new T.MeshBasicMaterial({map:facadeMap,side:T.DoubleSide}),base.userData.range))
+  const mesh=new T.Mesh(walls,masked(new T.MeshBasicMaterial({map:facadeMap,side:T.DoubleSide}),base.userData.range,t))
   mesh.userData.tileId=t.id
   base.add(mesh)
   let n=0
@@ -220,7 +221,7 @@ export async function create(places,pick,drop,onYaw,onProgress){
   }
   g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('uv',new T.BufferAttribute(uv,2));g.setIndex(new T.BufferAttribute(idx,1));g.computeVertexNormals()
   const range=new T.Vector2(0,1)
-  t.base=new T.Mesh(g,masked(overview.clone(),range));t.base.userData.range=range;t.base.userData.tileId=t.id;scene.add(t.base);dirty=true
+  t.base=new T.Mesh(g,masked(overview.clone(),range,t));t.base.userData.range=range;t.base.userData.tileId=t.id;scene.add(t.base);dirty=true
   if(facadeMap)pendingWalls.push(t)
  }
  async function load(t,l){
@@ -243,7 +244,7 @@ export async function create(places,pick,drop,onYaw,onProgress){
    const img=await createImageBitmap(new Blob([new Uint8Array(a,i,size)],{type:'image/jpeg'}));i+=size
    const map=new T.Texture(img);map.flipY=false;map.colorSpace=T.SRGBColorSpace;map.needsUpdate=true
    map.addEventListener('dispose',()=>img.close())
-   const mesh=new T.Mesh(geo,masked(new T.MeshBasicMaterial({map,side:T.DoubleSide}),range))
+   const mesh=new T.Mesh(geo,masked(new T.MeshBasicMaterial({map,side:T.DoubleSide}),range,t))
    mesh.userData.tileId=t.id
    group.add(mesh)
   }
@@ -252,11 +253,13 @@ export async function create(places,pick,drop,onYaw,onProgress){
  const downloads=tileQueue(mobile)
  let initialTiles,reported=0,firstFrame=false
  const model=$('model'),progress=$('gsStatus')
- let session,gaussian,notice
+ const label=progress.querySelector('span'),bar=progress.querySelector('progress')
+ let session,gaussian,notice,hasLoadedGaussian=false
  function refresh(){dirty=true}
  function resetModel(){
   session?.abort()
   session=gaussian=null
+  model.setAttribute('aria-busy','false')
   model.setAttribute('aria-pressed','false')
   model.title='切换到高斯模型'
   model.setAttribute('aria-label',model.title)
@@ -264,26 +267,44 @@ export async function create(places,pick,drop,onYaw,onProgress){
   scheduled=0;refresh()
  }
  model.onclick=async()=>{
-  if(session){resetModel();return}
+  if(session){
+   if(!gaussian){resetModel();return}
+   const exiting=model.getAttribute('aria-pressed')==='true'
+   gaussian.setExiting(exiting)
+   model.setAttribute('aria-pressed',String(!exiting))
+   model.title=exiting?'切换到高斯模型':'切换到三角网格模型'
+   model.setAttribute('aria-label',model.title)
+   progress.hidden=true
+   return
+  }
   const control=session=new AbortController()
+  model.setAttribute('aria-busy','true')
   const {signal}=control
   model.setAttribute('aria-pressed','true')
   model.title='切换到三角网格模型'
   model.setAttribute('aria-label',model.title)
   clearTimeout(notice)
-  progress.textContent='正在加载高斯模型…';progress.hidden=false
+  progress.classList.remove('error')
+  label.textContent='正在加载高斯模型'
+  bar.value=0;progress.hidden=hasLoadedGaussian
   function failure(error){
    if(signal.aborted)return
    console.error(error)
    resetModel()
-   progress.textContent='高斯模型加载失败，已恢复网格模型'
+   progress.classList.add('error')
+   label.textContent='高斯模型加载失败，已恢复网格模型'
    progress.hidden=false
    notice=setTimeout(()=>progress.hidden=true,4000)
   }
   function status(done,total){
-   if(done==null){clearTimeout(timeout);progress.hidden=true;return}
-   const text='正在加载高斯模型 '+done+' / '+total
-   if(progress.textContent!==text)progress.textContent=text
+   if(done==null){
+    hasLoadedGaussian=true
+    model.setAttribute('aria-busy','false')
+    clearTimeout(timeout);progress.hidden=true;return
+   }
+   if(hasLoadedGaussian)return
+   if(bar.max!==total)bar.max=total
+   if(bar.value!==done)bar.value=done
   }
   const timeout=setTimeout(()=>failure(Error('高斯模型启动超时')),30000)
   signal.addEventListener('abort',()=>clearTimeout(timeout),{once:true})
@@ -378,8 +399,10 @@ export async function create(places,pick,drop,onYaw,onProgress){
   }
   if(firstFrame&&!facadeStarted)prepareWalls()
   for(let i=0;i<2&&pendingWalls.length;i++)applyWalls(pendingWalls.shift())
+  if(gaussian?.tick(time,lastMove))resetModel()
   if(fades.size)animateLevels(time)
   if(dirty){
+   ground.visible=!gaussian||tiles[0].coverage.value<1
    for(const t of tiles){
     const visible=!gaussian?.covers(t)
     if(t.base)t.base.visible=visible&&!t.fine
@@ -409,8 +432,7 @@ export async function create(places,pick,drop,onYaw,onProgress){
   if(tiles.length&&time>scheduled&&(!tiles.every(t=>t.base)||time-lastMove>140||userPoint)){scheduled=time+450;schedule()}
   if(firstFrame){
    if(model.disabled)model.disabled=false
-   if(gaussian)gaussian.tick(time)
-   else if(!session&&running===0)downloads.fill(tiles,cam)
+   if(!session&&running===0)downloads.fill(tiles,cam)
   }
  }
  requestAnimationFrame(loop)
@@ -421,6 +443,7 @@ export async function create(places,pick,drop,onYaw,onProgress){
  if(!Array.isArray(manifest)||!manifest.length)throw Error('Empty model index')
  tiles=manifest
  for(const t of tiles){
+  t.coverage={value:0}
   t.level=0
   t.box=new T.Box3(new V(...t.bounds.map(b=>b[0])),new V(...t.bounds.map(b=>b[1])))
  }
