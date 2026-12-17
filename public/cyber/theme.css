@@ -49,7 +49,7 @@ body.guiding #navigation {border-radius: 0}
 }
 @media(max-width:760px), (pointer:coarse) and (max-height:580px){
   header {left:calc(var(--panel-left) + 6px)}
-  .brand::before {inset:-4px -14px -4px -6px}
+  .brand::before {content:none}
 }
 
 /* Search, route planning and place details */
