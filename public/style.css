@@ -49,7 +49,7 @@ aside{right:var(--space);top:50%;transform:translateY(-50%);display:grid;gap:9px
 @media(max-width:760px), (pointer:coarse) and (max-height:580px){
  body{--panel-top:max(12px,env(safe-area-inset-top));--panel-left:max(12px,env(safe-area-inset-left))}
  #panel{top:var(--panel-top);left:var(--panel-left)}
- header{top:calc(var(--panel-top) + var(--panel-height,50px) + 12px);left:var(--panel-left);pointer-events:none}
+ header{top:calc(var(--panel-top) + var(--panel-height,50px) + 12px);left:auto;right:max(12px,env(safe-area-inset-right));pointer-events:none}
  body:has(#panel[hidden],#panel>.card:not(#bar):not([hidden]),#navigation>.card:not([hidden])) header{display:none}
  body:has(#panel:not([hidden]) :is(#planner,#results,#details):not([hidden])) aside{display:none}
  #details #name{overflow-wrap:anywhere}

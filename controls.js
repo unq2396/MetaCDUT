@@ -170,5 +170,5 @@ export function campusControls(camera, surface, {interrupt, change, hitAt, selec
   const point=hitAt(e.clientX,e.clientY)
   if(point){interrupt();target.copy(point);apply()}
  })
- return {target,update,zoom,getDistance:()=>angles.radius,getAzimuthalAngle:()=>angles.theta}
+ return {target,update,zoom,interacting:()=>pointers.size>0,getDistance:()=>angles.radius,getAzimuthalAngle:()=>angles.theta}
 }

@@ -17,11 +17,11 @@ test('prioritize the current view and share a foreground request with prefetch',
  q.fill(tiles,cam)
  const data=await q.get(tiles[2],1)
  assert.equal(new Uint8Array(data)[0],42)
- assert.deepEqual(urls,['/tiles/2-1-r2.bin'])
+ assert.deepEqual(urls,['/tiles/2-1-r4.bin'])
  cam.lookAt(0,0,4)
  q.fill(tiles,cam)
  await new Promise(resolve=>setImmediate(resolve))
- assert.equal(urls[1],'/tiles/3-1-r2.bin')
+ assert.equal(urls[1],'/tiles/3-1-r4.bin')
  for(let i=0;i<9;i++){
   q.fill(tiles,cam)
   await new Promise(resolve=>setImmediate(resolve))

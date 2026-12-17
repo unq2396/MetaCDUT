@@ -40,9 +40,9 @@ python server.py
 
 | 本地路径 | 内容 |
 | --- | --- |
-| `public/tiles/index.json` | 分块索引 |
-| `public/tiles/<id>-base.bin` | 低模分块 |
-| `public/tiles/<id>-1-r2.bin`、`<id>-2-r2.bin` | 两级高清分块；编号 `24` 的高清文件使用 `24-1-r3.bin` 和 `24-2-r3.bin` |
+| `public/tiles/index-r4.json` | 分块索引 |
+| `public/tiles/<id>-0-r4.bin` | 低模分块 |
+| `public/tiles/<id>-1-r4.bin`、`<id>-2-r4.bin` | WebP 1024 和最高 2048 两级高清分块 |
 | `public/dom/<z>/<x>/<y>.webp` | 航拍影像瓦片，服务端接受 13–20 级 |
 
 ### 配置高德服务
@@ -86,7 +86,7 @@ npm run pages
 
 ## 常见问题
 
-- **页面开了，三维模型不显示**：先检查 `/tiles/index.json` 和可见区域的 `*-base.bin` 是否返回预期数据，而不是 404 或 HTML；自建环境检查本地资源目录或 R2 绑定。iOS 上再用 Safari Web Inspector 查看 WebGL 及纹理相关报错。
-- **能看低模，但拉近还是模糊**：检查对应高清分块的网络请求，特别是 `24` 号分块的 `-r3.bin` 文件。
+- **页面开了，三维模型不显示**：先检查 `/tiles/index-r4.json` 和可见区域的 `*-0-r4.bin` 是否返回预期数据，而不是 404 或 HTML；自建环境检查本地资源目录或 R2 绑定。iOS 上再用 Safari Web Inspector 查看 WebGL 及纹理相关报错。
+- **能看低模，但拉近还是模糊**：检查对应高清分块的网络请求，检查 -1-r4.bin 和 -2-r4.bin 是否可用。
 - **定位按钮不起作用**：检查是否通过 HTTPS 或本机回环访问、浏览器是否授权定位；也可手动选择校内起点。
 - **航拍正常，切换高德却失败**：检查 `/amap-web.json`、Web Key 的域名白名单和安全密钥；若问题出在在线搜索或步行路线，单独检查服务端 Key。

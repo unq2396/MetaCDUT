@@ -67,7 +67,7 @@ async function sdk(url,env){
 }
 async function asset(req,url,env,ctx){
  const path=url.pathname
- if(!/^\/(tiles\/(index\.json|24-[12]-r3\.bin|\d+-(base|[12]-r2)\.bin)|dom\/(1[3-9]|20)\/\d+\/\d+\.webp|gaussian\/(index\.json|\d+-[0-7]-(\d+(-clean)?|mobile)\.sog))$/.test(path))return new Response(null,{status:404})
+ if(!/^\/(tiles\/(index(-r4)?\.json|\d+-[012]-r4\.bin|24-[12]-r3\.bin|\d+-(base|[12]-r2)\.bin)|dom\/(1[3-9]|20)\/\d+\/\d+\.webp|gaussian\/(index\.json|\d+-[0-7]-(\d+(-clean)?|mobile)\.sog))$/.test(path))return new Response(null,{status:404})
  const cache=caches.default,key=url.origin+path
  const cached=await cache.match(key)
  if(cached)return req.method==='HEAD'?new Response(null,cached):cached

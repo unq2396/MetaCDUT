@@ -4,8 +4,8 @@ import {Ray,Vector3,Frustum,Matrix4} from 'three'
 // The queue holds only metadata. Compressed bytes live in the browser cache.
 export function tileQueue(mobile){
  const pending=new Map(),ready=new Set(),retryAt=new Map()
- const cache=globalThis.caches?.open('metacdut-fine-r2').catch(()=>null)
- const urlFor=(t,l)=>'/tiles/'+t.id+'-'+l+(t.id===24?'-r3.bin':'-r2.bin')
+ const cache=globalThis.caches?.open('metacdut-mesh-r4').catch(()=>null)
+ const urlFor=(t,l)=>'/tiles/'+t.id+'-'+l+'-r4.bin'
  let background=0
  async function read(url,low){
   const store=await cache

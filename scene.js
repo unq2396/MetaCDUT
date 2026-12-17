@@ -1,6 +1,4 @@
 import {modelFile,trackModel} from './modelDownload.mjs'
-import {layout,width as facadeWidth} from './facade.mjs'
-import offsets from './facade-offsets.json'
 import * as T from 'three'
 import {campusControls} from './controls.js'
 import {tileQueue} from './tileQueue.mjs'
@@ -90,10 +88,10 @@ export async function create(places,pick,drop,onYaw,onProgress){
  const selected=document.createElement('button');selected.hidden=true;selected.className='label hot';el.append(selected)
  let active,route=[]
  function showNames(){
-  const used=[]
+  const used=[],width=el.clientWidth,height=el.clientHeight
   function put(b,v,priority){
-   const a=v.clone().project(cam),x=(a.x+1)*el.clientWidth/2,y=(1-a.y)*el.clientHeight/2
-   b.hidden=a.z>1||a.z<0||x<15||x>el.clientWidth-15||y<20||y>el.clientHeight||(!priority&&used.some(q=>Math.abs(x-q[0])<108&&Math.abs(y-q[1])<39))
+   const a=v.clone().project(cam),x=(a.x+1)*width/2,y=(1-a.y)*height/2
+   b.hidden=a.z>1||a.z<0||x<15||x>width-15||y<20||y>height||(!priority&&used.some(q=>Math.abs(x-q[0])<108&&Math.abs(y-q[1])<39))
    if(!b.hidden){used.push([x,y]);b.style.left=x+'px';b.style.top=y+'px'}
   }
   if(active)put(selected,local(active).setY(535),true);else selected.hidden=true
@@ -106,7 +104,6 @@ export async function create(places,pick,drop,onYaw,onProgress){
  const [ox,oy,sx,sy,w,h]=await modelFile('/overview.json',undefined,res=>res.json())
  const atlas=await trackModel(new T.TextureLoader().loadAsync('/overview.webp'))
  atlas.colorSpace=T.SRGBColorSpace
- const overview=new T.MeshLambertMaterial({map:atlas,side:T.DoubleSide,alphaTest:.45})
  const heights=new Uint16Array(await modelFile('/ground.bin'))
  function road(p){
   const v=local(p),x=(v.x+1600)/10-0.5,z=(v.z+600)/10-0.5
@@ -165,70 +162,33 @@ export async function create(places,pick,drop,onYaw,onProgress){
    dirty=true
   }
  }
- // Stream a single shared facade atlas after the opening frame. Keep the
- // original top-down UVs on roofs and as fallback if this texture is missing.
- let facadeMap,facadeStarted=false
- const pendingWalls=[]
- function prepareWalls(){
-  facadeStarted=true
-  trackModel(new T.TextureLoader().loadAsync('/facades.webp')).then(map=>{
-   map.colorSpace=T.SRGBColorSpace
-   map.flipY=false
-   map.generateMipmaps=false
-   map.minFilter=T.LinearFilter
-   facadeMap=map
-   pendingWalls.push(...tiles.filter(t=>t.base).sort((a,b)=>a.score-b.score))
-  },()=>console.warn('立面贴图不可用，保留概览贴图'))
+ // At most one pending step per active tile. Recheck demand after camera motion.
+ let wasIdle=false
+ const fineSteps=[]
+ function fineSlot(t,l){
+  return new Promise(resolve=>fineSteps.push({t,l,resolve}))
  }
- function applyWalls(t){
-  const base=t.base,g=base.geometry,idx=g.index.array,pos=g.attributes.position.array
-  const data=[],coords=[],used=new Uint8Array(idx.length/3)
-  const height=facadeMap.image.height
-  const end=layout(pos,idx,offsets[t.id],(i,k,x,y,w,h,f)=>{
-   used[i/3]=1
-   for(let j=0;j<3;j++){
-    const p=idx[i+(j+k)%3]*3
-    data.push(pos[p],pos[p+1],pos[p+2])
-   }
-   coords.push((x+.5)/facadeWidth,(y+.5)/height,
-    (x+w-.5)/facadeWidth,(y+.5)/height,
-    (x+.5+f*(w-1))/facadeWidth,(y+h-.5)/height)
-  })
-  if(!data.length||end!==(offsets[t.id+1]??height))return
-  const walls=new T.BufferGeometry()
-  walls.setAttribute('position',new T.Float32BufferAttribute(data,3))
-  walls.setAttribute('uv',new T.Float32BufferAttribute(coords,2))
-  const mesh=new T.Mesh(walls,masked(new T.MeshBasicMaterial({map:facadeMap,side:T.DoubleSide}),base.userData.range,t))
-  mesh.userData.tileId=t.id
-  base.add(mesh)
-  let n=0
-  for(let i=0;i<idx.length;i+=3){
-   if(!used[i/3]){idx[n++]=idx[i];idx[n++]=idx[i+1];idx[n++]=idx[i+2]}
+ function advanceFine(){
+  fineSteps.sort((a,b)=>a.t.score-b.t.score)
+  while(fineSteps.length){
+   const {t,l,resolve}=fineSteps.shift()
+   const keep=!session&&t.wanted===l
+   resolve(keep)
+   if(keep)break
   }
-  g.index.needsUpdate=true
-  g.setDrawRange(0,n)
-  dirty=true
  }
- async function coarse(t){
-  const a=await modelFile('/tiles/'+t.id+'-base.bin'),[n,m,vlen]=new Uint32Array(a,0,3),q=new Uint16Array(n*4),idx=new Uint32Array(m)
-  dec.decodeVertexBuffer(new Uint8Array(q.buffer),n,8,new Uint8Array(a,12,vlen))
-  dec.decodeIndexBuffer(new Uint8Array(idx.buffer),m,4,new Uint8Array(a,12+vlen))
-  const g=new T.BufferGeometry(),pos=new Float32Array(n*3),uv=new Float32Array(n*2)
-  for(let i=0;i<n;i++){
-   for(let j=0;j<3;j++){const [lo,hi]=t.bounds[j];pos[i*3+j]=lo+q[i*4+j]*(hi-lo)/65535}
-   uv[2*i]=(ox+pos[i*3]*sx)/w;uv[2*i+1]=1-(oy+pos[i*3+2]*sy)/h
-  }
-  g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('uv',new T.BufferAttribute(uv,2));g.setIndex(new T.BufferAttribute(idx,1));g.computeVertexNormals()
-  const range=new T.Vector2(0,1)
-  t.base=new T.Mesh(g,masked(overview.clone(),range,t));t.base.userData.range=range;t.base.userData.tileId=t.id;scene.add(t.base);dirty=true
-  if(facadeMap)pendingWalls.push(t)
- }
+ // Store every level in the same meshopt + baked WebP container.
  async function load(t,l){
-  if(!l)return coarse(t)
-  const a=await downloads.get(t,l),view=new DataView(a),group=new T.Group()
+  const a=l?await downloads.get(t,l):await modelFile('/tiles/'+t.id+'-0-r4.bin')
+  const view=new DataView(a),group=new T.Group()
   const range=group.userData.range=new T.Vector2(0,1)
-  let i=0
+  // Preserve native 2048 assets. Bound the decoded mobile texture allocation per HD tile.
+  const area=l===2?t.textures.reduce((sum,[w,h])=>sum+w*h,0):0
+  const scale=mobile&&area>0?Math.min(1,Math.sqrt(20*1024*1024/area)):1
+  let i=0,part=0
+  try{
   while(i<a.byteLength){
+   if(l&&!await fineSlot(t,l)){dispose(group);return}
    const read=()=>{i+=4;return view.getUint32(i-4,true)}
    const n=read(),m=read(),vlen=read(),ilen=read(),size=read()
    const q=new Uint16Array(n*6),idx=new Uint32Array(m)
@@ -240,16 +200,31 @@ export async function create(places,pick,drop,onYaw,onProgress){
     uv[k*2]=q[k*6+3];uv[k*2+1]=q[k*6+4]
    }
    geo.setAttribute('position',new T.BufferAttribute(pos,3));geo.setAttribute('uv',new T.BufferAttribute(uv,2,true));geo.setIndex(new T.BufferAttribute(idx,1))
-   const img=await createImageBitmap(new Blob([new Uint8Array(a,i,size)],{type:'image/jpeg'}));i+=size
+   const image=new Blob([new Uint8Array(a,i,size)],{type:'image/webp'});i+=size
+   const [w,h]=l===2?t.textures[part++]:[0,0]
+   const img=scale<1?await createImageBitmap(image,{resizeWidth:Math.max(1,Math.round(w*scale)),resizeHeight:Math.max(1,Math.round(h*scale)),resizeQuality:'high'}):await createImageBitmap(image)
    const map=new T.Texture(img);map.flipY=false;map.colorSpace=T.SRGBColorSpace;map.needsUpdate=true
    map.addEventListener('dispose',()=>img.close())
    const mesh=new T.Mesh(geo,masked(new T.MeshBasicMaterial({map,side:T.DoubleSide}),range,t))
    mesh.userData.tileId=t.id
    group.add(mesh)
+   if(l){
+    if(!await fineSlot(t,l)){dispose(group);return}
+    // Pre-upload one material so the first fade frame never uploads the whole tile.
+    geo.computeBoundingSphere()
+    r.initTexture(map)
+   }
   }
-  switchLevel(t,group,l)
+  }catch(error){dispose(group);throw error}
+  if(l===0){
+   t.base=group
+   group.userData.tileId=t.id
+   scene.add(group);dirty=true
+  }else switchLevel(t,group,l)
  }
  const downloads=tileQueue(mobile)
+ const params=new URLSearchParams(location.search)
+ const maxLOD=params.get('lod')==='0'?0:params.get('lod')==='1'?1:2
  let initialTiles,reported=0,firstFrame=false
  const model=$('model'),progress=$('gsStatus')
  const label=progress.querySelector('span'),bar=progress.querySelector('progress')
@@ -326,8 +301,10 @@ export async function create(places,pick,drop,onYaw,onProgress){
    let level=0
    if(t.inView&&i<(mobile?7:15)&&t.d<(mobile?480:760))level=1
    if(level&&i<(mobile?2:5)&&t.d<240)level=2
+   level=Math.min(maxLOD,level)
    if(session&&t.base&&!gaussian?.covers(t))continue
    if(!t.base||!firstFrame||session)level=0
+   t.wanted=level
    if(t.busy||t.failed||fades.has(t))continue
    if(!level&&t.fine)switchLevel(t,null,0)
    if(!t.base||level!==t.level)tasks.push([t,level])
@@ -396,8 +373,6 @@ export async function create(places,pick,drop,onYaw,onProgress){
    ctrl.update()
    if(x>=1)flight=null
   }
-  if(firstFrame&&!facadeStarted)prepareWalls()
-  for(let i=0;i<2&&pendingWalls.length;i++)applyWalls(pendingWalls.shift())
   if(gaussian?.tick(time,lastMove))resetModel()
   if(fades.size)animateLevels(time)
   if(dirty){
@@ -428,15 +403,19 @@ export async function create(places,pick,drop,onYaw,onProgress){
   }
   // A failed overview tile must not permanently block the rest of the campus.
   if(!firstFrame&&initialTiles?.every(t=>t.base||t.failed))firstFrame=true
-  if(tiles.length&&time>scheduled&&(!tiles.every(t=>t.base)||time-lastMove>140||userPoint)){scheduled=time+450;schedule()}
+  const idle=!ctrl.interacting()&&(time-lastMove>140||!!flight?.arc)
+  if(idle&&!wasIdle)scheduled=0
+  wasIdle=idle
+  if(tiles.length&&time>scheduled&&(idle||!tiles.every(t=>t.base))){scheduled=time+450;schedule()}
+  if(fineSteps.length&&(idle||session))advanceFine()
   if(firstFrame){
    if(model.disabled&&!$('modelLoading'))model.disabled=false
-   if(!session&&running===0)downloads.fill(tiles,cam)
+   if(idle&&maxLOD===2&&!session&&running===0)downloads.fill(tiles,cam)
   }
  }
  requestAnimationFrame(loop)
  await dec.ready
- const manifest=await modelFile('/tiles/index.json',undefined,res=>res.json())
+ const manifest=await modelFile('/tiles/index-r4.json',undefined,res=>res.json())
  if(!Array.isArray(manifest)||!manifest.length)throw Error('Empty model index')
  tiles=manifest
  for(const t of tiles){
