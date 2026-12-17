@@ -39,7 +39,6 @@ body.guiding #navigation {border-radius: 0}
   content:"";position:absolute;inset:-6px -17px -6px -9px;z-index:-1;
   background:linear-gradient(90deg,#081321fa,#0d1a2ced);
   clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%);
-  box-shadow:inset 2px 0 var(--pink);
   pointer-events:none;
 }
 .brand .wordmark {color:var(--pink);text-shadow:0 0 9px #ff00d64d}
@@ -81,7 +80,7 @@ aside button, #mini #baseMap, #mini #expand {
 }
 #mini #baseMap, #mini #expand {outline:1px solid var(--edge)}
 #mini.vector #baseMap {color:var(--ink);background:var(--cyan)}
-#north path:first-child {fill:none;stroke:#fff;stroke-width:2;stroke-linejoin:round}
+#north path:first-child {fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
 #north path:last-child {display:none}
 button svg[stroke], #bar i svg {stroke-width:1.8;stroke-linejoin:miter;stroke-linecap:square}
 #mini {border-color:#86c5cf;background:#0a1924}
@@ -119,6 +118,6 @@ body :is(#panel,#mini,#navigation,aside) button:not(.label):active {
 
 #modelLoading{
  background:var(--plate);color:var(--cyan);border:1px solid var(--edge);
- border-left:3px solid var(--pink);border-radius:0;box-shadow:var(--shadow);
+ border-radius:0;box-shadow:var(--shadow);
 }
 #modelLoading span::before{box-shadow:0 0 9px #54f4ff60}

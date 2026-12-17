@@ -1,3 +1,4 @@
+import {locationStream} from './locationStream.mjs'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import {create,local,routeColor} from './scene.js'
@@ -14,7 +15,7 @@ document.querySelectorAll('[data-i]').forEach(e=>e.innerHTML='<svg width="20" he
 const wgs=p=>{const [lng,lat]=AMAP_UTILS.gcj02ToWgs84(+p.lng,+p.lat);return {...p,lng,lat}}
 const gcj=p=>AMAP_UTILS.wgs84ToGcj02(p.lng,p.lat).join(',')
 const ll=p=>[p.lat,p.lng], dist=(a,b)=>local(a).distanceTo(local(b))
-let scene,places=[],selected,origin=null,end=null,field='',current,watch,active=false,line=[],steps=[],progress=0,total=0,secs=0,version=0,timer,searchId=0,searchTimer,off=0,lastRequest=0,tracking=true
+let scene,places=[],selected,origin=null,end=null,field='',current,active=false,line=[],steps=[],progress=0,total=0,secs=0,version=0,timer,searchId=0,searchTimer,off=0,lastRequest=0,tracking=true
 const msg=(t,ms=3700)=>{$('toast').textContent=t;show('toast');clearTimeout(timer);timer=setTimeout(()=>show('toast',false),ms)}
 const map=L.map('map',{attributionControl:false,zoomControl:false,minZoom:15,maxZoom:20,preferCanvas:true}).setView([30.677,104.1443],16)
 const bounds=[[30.670707,104.134377],[30.684693,104.154033]]
@@ -394,7 +395,7 @@ $('go').onclick=()=>{origin=null;end=selected;planner();plan()}
 $('asStart').onclick=()=>{origin=selected;end=null;planner()}
 for(const id of ['origin','end'])$(id).onclick=()=>{field=id;query.placeholder=id==='end'?'搜索目的地':'搜索起点';show('planner',false);query.focus()}
 $('swap').onclick=()=>{if(!end)return msg('请先选择目的地');[origin,end]=[end,origin||current];planner()}
-$('here').onclick=()=>{origin=null;planner();locate(false,true)}
+$('here').onclick=()=>{origin=null;planner();locate(true)}
 function stop(){
  show('maneuver',false)
  map.options.touchZoom=L.Browser.touch
@@ -426,32 +427,39 @@ function pos(p,move){
  followView(move?2:active?1:0)
 }
 const decode=g=>({lng:g.coords.longitude,lat:g.coords.latitude,accuracy:g.coords.accuracy,name:'我的位置'})
-let locating,locationFailed=false,locationAnnounced=false,realPosition
+let locating,locationAnnounced=false,realPosition
 function locationError(e){
  if(e.code===1)return '定位权限被拒绝，请在浏览器的网站权限中允许位置访问'
  if(e.code===3)return '定位超时，请检查系统定位和网络，或手动选择起点'
  return '设备未返回位置，请检查系统定位开关，或手动选择起点'
 }
-function readLocation(){
- return new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{
-  enableHighAccuracy:true,timeout:15000,maximumAge:0
- }))
-}
-function startLocationWatch(){
- if(watch!=null)return
- const id=navigator.geolocation.watchPosition(fix=>{
-  if(watch!==id)return
-  realPosition=decode(fix)
-  if(!simulation)pos(realPosition,false)
- },()=>{
-  if(watch!==id)return
-  navigator.geolocation.clearWatch(id)
-  watch=null
-  locationFailed=true
-  msg('定位中断，点击右侧定位按钮重试')
- },{enableHighAccuracy:true,maximumAge:2000,timeout:12000})
- watch=id
-}
+const locations=locationStream({
+ geo:navigator.geolocation,
+ navigating:()=>active&&!simulation,
+ update(fix,manual){
+  const p=decode(fix)
+  if(manual&&!L.latLngBounds(bounds).pad(.04).contains(ll(p))){
+   msg('定位结果未在校内',6500)
+   return false
+  }
+  realPosition=p
+  if(!simulation){
+   if(manual)tracking=true
+   pos(p,manual)
+  }
+  return true
+ },
+ report(e){
+  if(simulation)return
+  const text=e.code===1||!realPosition?locationError(e):'定位暂时中断，正在重试'
+  if(active)$('road').textContent=text
+  msg(text,6500)
+ }
+})
+setInterval(()=>{if(!simulation)locations.tick()},2000)
+document.addEventListener('visibilitychange',()=>document.hidden?locations.pause():locations.resume())
+window.addEventListener('pagehide',locations.pause)
+window.addEventListener('pageshow',locations.resume)
 async function requestLocation(){
  if(!window.isSecureContext){
   if(location.port==='8765'&&location.hostname.startsWith('192.168.')){
@@ -465,33 +473,22 @@ async function requestLocation(){
  }
  if(!navigator.geolocation){msg('浏览器未提供定位功能，请手动选择起点');return null}
  msg('正在获取当前位置…',15000)
- let fix
- try{fix=await readLocation()}
- catch(e){msg(locationError(e),7000);return null}
- const p=decode(fix)
- if(!L.latLngBounds(bounds).pad(.04).contains(ll(p))){
-  msg('定位结果在校区影像外，请手动选择校内起点',6500)
-  return null
- }
- realPosition=p
- if(!simulation){tracking=true;pos(p,true)}
+ if(!await locations.request())return null
  if(!locationAnnounced){
   locationAnnounced=true;msg('定位成功')
  }else if($('toast').textContent==='正在获取当前位置…'){
   clearTimeout(timer);show('toast',false)
  }
- startLocationWatch()
- return p
+ return realPosition
 }
 async function locate(manual=false,center=manual){
  if(simulation){if(center)recenter();return current}
  if(locating)return locating
- if(watch!=null&&realPosition){
+ if(!manual&&locations.fresh()&&realPosition){
   if(center)recenter()
   return realPosition
  }
- if(locationFailed&&!manual)return null
- locating=requestLocation().then(p=>{locationFailed=!p;return p}).finally(()=>{locating=null})
+ locating=requestLocation().finally(()=>{locating=null})
  return locating
 }
 $('locate').onclick=()=>locate(true)
@@ -648,8 +645,8 @@ $('demo').onclick=()=>{
  simulation=setInterval(tick,500);tick()
 }
 $('follow').onclick=async()=>{
- const id=version,zoom=navigationZoom(),p=await locate()
- if(!p||id!==version)return
+ const id=version,zoom=navigationZoom(),p=await locate(true)
+ if(!p||id!==version||active)return
  if(dist(p,line[0])>50){origin=null;planner();msg('当前位置与起点较远，正在改用当前位置');await plan();if(!line.length)return}
  startNavigation(false,zoom);pos(realPosition||p,true)
 }
