@@ -10,7 +10,7 @@ python tools/mobile_lods.py
 .\start_gaussian.bat
 ```
 
-浏览 http://127.0.0.1:8766/ 或 http://127.0.0.1:8766/cyber/ 。启动脚本默认使用主工作树的 private 目录，可用 CDUT_PRIVATE 指定其他路径。
+浏览 http://127.0.0.1:8766/ 或 http://127.0.0.1:8766/cyber/ 。启动脚本默认使用仓库根目录的 private 目录，可用 CDUT_PRIVATE 指定其他路径。
 
 高斯资产位于 public/gaussian，未包含在 Pages 构建中。发布时先把 index.json 中各级引用的 SOG 文件按原名上传到 MODELS 绑定桶的 v2/gaussian/ 下，核对文件校验值后再上传 index.json。Pages Worker 通过 /gaussian/ 读取。没有原始素材时可以从该前缀同步到本地预览。
 

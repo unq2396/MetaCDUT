@@ -1,4 +1,4 @@
-// Run node tools/bake-facade.mjs from metacdut-v2 after updating local tiles.
+// Run node tools/bake-facade.mjs from the repository root after updating local tiles.
 import {MeshoptDecoder as dec} from 'meshoptimizer'
 import fs from 'node:fs'
 import {layout,width} from '../facade.mjs'
